@@ -101,13 +101,13 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
 
 ## M3 – Real sources
 
-- [ ] **T11 — Scheduler, backfill rule and USGS source** · M
+- [x] **T11 — Scheduler, backfill rule and USGS source** · M
   - Touches: `server/src/services/sources/usgs/*`, `server/src/scheduler.ts`
   - Depends on: T9
   - Done when:
-    - [ ] A real USGS payload is saved to `process/scratch/` before the parser is written, and tests use it as a fixture
-    - [ ] Only events with M ≥ 5.0 (env-configurable) are ingested
-    - [ ] The first poll notifies nobody; later polls notify subscribers about new events only
+    - [x] A real USGS payload is saved to `process/scratch/` before the parser is written, and tests use it as a fixture
+    - [x] Only events with M ≥ 5.0 (env-configurable) are ingested
+    - [x] The first poll notifies nobody; later polls notify subscribers about new events only
 
 - [ ] **T12 — News RSS source** · S · ∥ T13
   - Touches: `server/src/services/sources/rss/*`

@@ -252,3 +252,31 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
   - The trigger says "sending" even with zero recipients (no count returned).
   - The admin Alerts endpoint is unpaged and O(users × alerts).
 - **M2 prompt export:** re-rendered the cumulative session plus the review-agent transcript, redacting the human's email and its local part. Then scanned `process/`, `scripts/`, `plans/`, `docs/`, `server/src` and `web/src` for both (none left), for token and webhook patterns (none), and for the Ethereal password (never printed, so absent).
+
+## T11: scheduler, first-poll rule in production, USGS source (2026-11-30)
+
+- **Fetched a real feed before writing the parser** (user approved the one-off `curl`). The `4.5_day` GeoJSON (22.9 KB, 31 quakes) is saved as `process/scratch/usgs-4.5_day.geojson` and copied as the test fixture. Confirmed the field names instead of assuming them: `id` is top-level (not in `properties`), `time` is epoch ms, and `geometry.coordinates` is `[lon, lat, depthKm]`.
+- **Expected test values were read from the file by hand,** not taken from parser output: the 16 ids with M ≥ 5.0, the 4 at exactly M5.0 (boundary), an M4.7 exclusion, and the M7.4 Alaska quake mapped field by field.
+- **Corrected my own design before coding:** I had planned to surface the USGS `tsunami` flag. The data dictionary says it marks large *oceanic* events and does **not** mean a tsunami exists. The body now says "Oceanic event: check tsunami.gov for official warnings", and a test asserts no "tsunami warning" wording.
+- **Shutdown ordering:** `scheduler.stop()` now waits for running polls, and SIGTERM does stop scheduler → `app.close()` (drains sends) → DB closes. Otherwise a running poll could write to a closed DB.
+- **A test bug, not a scheduler bug:** the overlap test left a second gated poll hanging, and `afterEach → stop()` correctly waited for it, so the hook timed out. That confirms `stop()` waits as designed. Fixed by releasing the second poll.
+- **Mutation checks: 6 run, all caught:**
+  1. Threshold made exclusive.
+  2. No `type` filter.
+  3. Strict whole-feed parse.
+  4. No overlap guard.
+  5. No fetch timeout. Caught, but via a `TypeError` in the stub (no signal to listen on) rather than an actual hang; noted.
+  6. `stop()` not waiting.
+
+  Tests 170/170.
+- **Live check, real USGS + real Ethereal:**
+  1. Fresh start: the first poll stored 16 real quakes with `backfilled: true` and 0 notifications (still 2 in the DB).
+  2. Deleted the stored M6.8 Mexico quake (`us6000uei4`) from the dev DB. The next poll (15 s interval) reported `received 16, inserted 1, sent 1`. Exactly one notification, to Alice (Disasters).
+  3. The email preview shows the right subject, depth 145 km, PAGER green, the careful oceanic note and correct accents ("México"). Screenshot: `t11-usgs-real-quake-email.jpg`.
+  4. SIGTERM: the process exited cleanly with 0 error lines in the log.
+- **Code review (AI, medium) of T11 found an important duplicate-alert risk, backed by the real data.** We deduped USGS on the preferred `id`, but USGS lists all network ids in `properties.ids`, and the preferred one can change between updates. In the real fixture, 21 of 31 quakes have several ids (the M6.8: `pt26334002`, `us6000uei4`, `attpbhs0`). A preferred-id switch would have re-notified the same quake.
+  - **Fix:** `NormalizedEvent.aliases`. USGS passes every network id, and the pipeline skips an event if any alias is already stored as an `externalId` for that source. No schema change.
+  - **The tests caught a wrong claim in my own code comment.** I had written that the alias check "also sees events inserted earlier in this batch", but `.filter()` runs over the whole batch before `.map()` inserts anything, so in-batch alias duplicates both got through. The in-batch test failed against the real code. Rewrote it as one check-then-insert loop.
+  - **A mutation check exposed a weak test.** "aliases only match within the same source" passed even with the source condition removed: aliases are matched against stored `externalId`s, and the test's shared alias was never stored as one. Rewrote the test so gdacs's alias *is* usgs's stored id. Both alias mutants (check disabled; source ignored) are now caught. Tests 175/175.
+- **Startup shutdown race fixed:** a SIGTERM before `listen` resolved could start the scheduler on a closed app. A `shuttingDown` flag now prevents that. **Verified by reading the code only**; `index.ts` isn't unit-tested and the timing window is hard to hit by hand.
+- **Documented, not fixed:** after a long outage, the 24 h feed will alert on quakes up to a day old when the server restarts (no max-age rule).

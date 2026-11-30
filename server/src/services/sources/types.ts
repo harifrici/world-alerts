@@ -9,6 +9,12 @@ export type NormalizedEvent = {
   url?: string | null;
   severity?: string | null;
   occurredAt: Date;
+  /**
+   * Other ids the source has used for the same real-world event (including externalId). If any alias is
+   * already stored for this source, the event is a duplicate. E.g. USGS can switch a quake's preferred id
+   * between networks (pt…, us…, at…) across feed updates.
+   */
+  aliases?: string[];
 };
 
 /**

@@ -227,6 +227,48 @@ describe('pipeline.ingest', () => {
     });
   });
 
+  describe('alias dedupe (regression: USGS can switch a quake\'s preferred id between polls)', () => {
+    const quake = (externalId: string, aliases: string[]) => ({ ...ev(externalId), aliases });
+
+    it('the same quake under a different preferred id is not notified twice', async () => {
+      addUser('alice@x', { categories: ['disasters'] });
+      const p = pipelineWith();
+      await warmUp(p);
+      await p.ingest('usgs', [quake('pt26334002', ['pt26334002', 'us6000uei4', 'attpbhs0'])]);
+      const later = await p.ingest('usgs', [quake('us6000uei4', ['pt26334002', 'us6000uei4', 'attpbhs0'])]);
+      expect(later).toMatchObject({ inserted: 0, sent: 0 });
+      expect(deliveries).toHaveLength(1);
+    });
+
+    it('dedupes aliases within one batch too', async () => {
+      addUser('alice@x', { categories: ['disasters'] });
+      const p = pipelineWith();
+      await warmUp(p);
+      const res = await p.ingest('usgs', [quake('a1', ['a1', 'b1']), quake('b1', ['b1', 'a1'])]);
+      expect(res).toMatchObject({ received: 2, inserted: 1, sent: 1 });
+    });
+
+    it('aliases only match within the same source', async () => {
+      addUser('alice@x', { categories: ['disasters'] });
+      const p = pipelineWith();
+      await warmUp(p, 'usgs');
+      await warmUp(p, 'gdacs');
+      await p.ingest('usgs', [quake('x1', ['x1'])]);
+      // g1's alias "x1" IS a stored externalId, but under another source: must not count as a duplicate.
+      const res = await p.ingest('gdacs', [quake('g1', ['g1', 'x1'])]);
+      expect(res).toMatchObject({ inserted: 1, sent: 1 });
+    });
+
+    it('a quake whose aliases are all new is still inserted', async () => {
+      addUser('alice@x', { categories: ['disasters'] });
+      const p = pipelineWith();
+      await warmUp(p);
+      await p.ingest('usgs', [quake('q1', ['q1', 'n1'])]);
+      const res = await p.ingest('usgs', [quake('q2', ['q2', 'n2'])]);
+      expect(res).toMatchObject({ inserted: 1, sent: 1 });
+    });
+  });
+
   it('an empty batch is a no-op', async () => {
     const res = await pipelineWith().ingest('usgs', []);
     expect(res).toEqual({ received: 0, rejected: 0, inserted: 0, sent: 0, failed: 0, backfilled: false });

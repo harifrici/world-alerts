@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import { alerts, CATEGORIES, events, notifications, userChannels, type ChannelType, type NotificationStatus } from '../../db/schema.js';
@@ -64,6 +64,7 @@ const eventSchema = z.object({
   url: cap(2000),
   severity: cap(100),
   occurredAt: z.date(), // rejects Invalid Date
+  aliases: z.array(z.string().min(1).max(500)).max(50).optional(),
 });
 
 /**
@@ -97,27 +98,39 @@ export function createPipeline(deps: { db: Db; channels: ChannelRegistry; log?: 
       !opts.alwaysNotify && !db.select({ id: events.id }).from(events).where(eq(events.source, source)).limit(1).get();
 
     // Dedupe: only rows that were actually inserted move on. Re-polling the same feed sends nothing.
-    const inserted = db.transaction((tx) =>
-      valid
-        .map((e) =>
-          tx
-            .insert(events)
-            .values({
-              source,
-              externalId: e.externalId,
-              category: e.category,
-              title: e.title,
-              body: e.body,
-              url: e.url,
-              severity: e.severity,
-              occurredAt: e.occurredAt,
-            })
-            .onConflictDoNothing()
-            .returning()
-            .get(),
-        )
-        .filter((row): row is NonNullable<typeof row> => row !== undefined),
-    );
+    // Per event, in order: alias check, then insert. One loop (not filter-then-map) so the alias check also sees
+    // events inserted earlier in this same batch. The same real-world event under another id is a duplicate.
+    const inserted = db.transaction((tx) => {
+      const rows: StoredEvent[] = [];
+      for (const e of valid) {
+        if (e.aliases?.length) {
+          const seen = tx
+            .select({ id: events.id })
+            .from(events)
+            .where(and(eq(events.source, source), inArray(events.externalId, e.aliases)))
+            .limit(1)
+            .get();
+          if (seen) continue;
+        }
+        const row = tx
+          .insert(events)
+          .values({
+            source,
+            externalId: e.externalId,
+            category: e.category,
+            title: e.title,
+            body: e.body,
+            url: e.url,
+            severity: e.severity,
+            occurredAt: e.occurredAt,
+          })
+          .onConflictDoNothing()
+          .returning()
+          .get();
+        if (row) rows.push(row);
+      }
+      return rows;
+    });
     counts.inserted = inserted.length;
 
     if (firstIngest) {

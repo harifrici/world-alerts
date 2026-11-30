@@ -1,5 +1,7 @@
 import { buildApp } from './app.js';
 import { openDb, runMigrations } from './db/client.js';
+import { startScheduler, type Scheduler } from './services/scheduler.js';
+import { createUsgsSource } from './services/sources/usgs/index.js';
 
 // API_PORT (not PORT): dev tooling often sets PORT for the web server, which would make both bind the same port.
 const port = Number(process.env.API_PORT ?? 3000);
@@ -25,11 +27,52 @@ if (sessionSecret === DEV_SESSION_SECRET) {
   app.log.warn('Using the built-in dev SESSION_SECRET. Set SESSION_SECRET to a long random string outside local dev.');
 }
 
+const envNumber = (name: string, fallback: number) => {
+  const raw = process.env[name];
+  const n = raw === undefined || raw === '' ? fallback : Number(raw);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a positive number`);
+  return n;
+};
+
+let scheduler: Scheduler | null = null;
+// Set by the signal handler. listen() may resolve after a SIGTERM arrived during startup; never start polling then,
+// or the first poll would write to an already-closed DB (T11 review).
+let shuttingDown = false;
+
+// Shutdown order: stop polling (and wait for running polls) → app.close() drains background sends → DB closes.
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => void app.close().then(() => process.exit(0)));
+  process.once(signal, () => {
+    shuttingDown = true;
+    void (async () => {
+      await scheduler?.stop();
+      await app.close();
+      process.exit(0);
+    })();
+  });
 }
 
-app.listen({ port, host: '127.0.0.1' }).catch((err) => {
-  app.log.error(err);
-  process.exit(1);
-});
+app
+  .listen({ port, host: '127.0.0.1' })
+  .then(() => {
+    if (shuttingDown) return;
+    if (process.env.POLLING === 'off') {
+      app.log.info('POLLING=off: source polling disabled');
+      return;
+    }
+    const log = (msg: string, extra?: object) => app.log.info(extra ?? {}, msg);
+    scheduler = startScheduler({
+      pipeline: app.pipeline,
+      log,
+      sources: [
+        createUsgsSource({
+          minMagnitude: envNumber('USGS_MIN_MAGNITUDE', 5.0),
+          intervalMs: envNumber('USGS_POLL_MS', 5 * 60_000),
+          log,
+        }),
+      ],
+    });
+  })
+  .catch((err) => {
+    app.log.error(err);
+    process.exit(1);
+  });
