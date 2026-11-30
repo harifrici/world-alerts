@@ -83,13 +83,13 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
   - Done when:
     - [x] Category toggles (News, Markets, Disasters) persist to `alerts`
 
-- [ ] **T9 — Source interface, manual source and synchronous pipeline** · M
+- [x] **T9 — Source interface, manual source and synchronous pipeline** · M
   - Touches: `server/src/services/sources/*`, `server/src/pipeline/*`
   - Depends on: T6
   - Done when:
-    - [ ] `ingest()` dedupes events, matches them by category, sends to every enabled channel and writes `notifications` rows (sent or failed, with the error)
-    - [ ] Re-ingesting the same event sends nothing
-    - [ ] Tests cover dedupe, matching and the failure path
+    - [x] `ingest()` dedupes events, matches them by category, sends to every enabled channel and writes `notifications` rows (sent or failed, with the error)
+    - [x] Re-ingesting the same event sends nothing
+    - [x] Tests cover dedupe, matching and the failure path
 
 - [ ] **T10 — Admin Alerts and Notifications views, manual trigger** · M
   - Touches: `server/src/routes/admin/*`, `web/src/admin/*`
