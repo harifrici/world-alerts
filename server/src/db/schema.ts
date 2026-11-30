@@ -85,6 +85,15 @@ export const events = sqliteTable(
   (t) => [uniqueIndex('events_source_external_uq').on(t.source, t.externalId)],
 );
 
+/**
+ * One row per source that has completed a poll (D57). The first-poll rule (D11) checks this table, not `events`:
+ * a sparse source (GDACS, CoinGecko) often returns nothing, and its first real alert must not count as the backfill.
+ */
+export const sources = sqliteTable('sources', {
+  name: text('name').primaryKey(),
+  firstPolledAt: integer('first_polled_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
+});
+
 export const notifications = sqliteTable(
   'notifications',
   {

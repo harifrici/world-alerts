@@ -3771,3 +3771,349 @@ All 3 mutations were caught. I won't try the clear in the browser, since that wo
 Next, the milestone prompt export:
 
 > 🔧 `ToolSearch`
+
+> 🔧 `mcp__ccd_session_mgmt__export_transcript`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+The export is clean: no real email, and the only webhook URLs in it are fake test values. Running a final check, then committing M4.
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Your Slack screenshot arrived in the meantime and went into the commit. I'm checking its contents now.
+
+> 🔧 `Read` — /Users/frici/sonrisa-task-notifier/process/screenshots/t13-slack-message.png
+
+## 🤖 Assistant
+
+Slack (T13) is done and committed as `71febdb`, completing M4. The Slack screenshot you saved is in the commit; I checked it after committing and it shows only the test message, nothing private.
+
+- **Empty-URL fix:** with Slack switched off, saving now works with the field cleared, which deletes the saved webhook. Any value that isn't blank is still checked, and switching Slack back on requires a valid URL. All 212 tests pass, and all 3 mutation checks were caught.
+- **Not tried in the browser:** clearing the field there would have wiped your real webhook from Alice, so this fix is covered by tests only.
+- **Prompt export:** updated and scanned. Your email doesn't appear, and the only webhook URLs in it are the fake ones from the tests.
+- **Logs:** the validation log and `tasks.md` (T13 ticked) are updated.
+
+The dev server is still running. What's left is T14 GDACS, T15 CoinGecko and T16 README/wrap-up. With about 7 hours of the 1-day budget used, I'd do T15 next, since Markets still has no source.
+
+Should I start T15 CoinGecko?
+
+## 🧑 User
+
+do T14 first
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+The feed is live (548 KB, 179 items). Checking the alert levels, event types and fields the design depends on:
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+I've inspected the real feed. It has 179 items, mostly Green, with only one Orange: a drought that has already ended (`iscurrent=false`), and no Red. Three design choices come out of it:
+
+## 🤖 Assistant (question)
+
+**GDACS also publishes earthquakes, which USGS already covers (M5.0+). An Orange or Red GDACS quake is almost always one we've already alerted on via USGS. What should GDACS do with earthquakes?**
+
+- *Skip GDACS quakes (Recommended)*: GDACS adds cyclones, floods, droughts, volcanoes and wildfires; USGS stays the only quake source. No double alerts for one quake.
+- *Keep them*: GDACS quakes carry a humanitarian-impact level, but a big quake would alert twice (USGS + GDACS).
+
+**A GDACS event can escalate over time, e.g. a cyclone going Orange → Red. Should escalation notify again?**
+
+- *Notify once per level (Recommended)*: The dedupe id includes the alert level: Orange alerts once, and an escalation to Red alerts once more. A downgrade doesn't alert.
+- *Notify once per event*: First Orange/Red sighting only; a later escalation to Red is silent.
+
+**The feed also lists events that are over (iscurrent=false), like the one Orange drought from July. Ingest those?**
+
+- *Current events only (Recommended)*: Skip iscurrent=false, so an old event being edited never triggers a new alert.
+- *Include ended events*: Everything Orange/Red in the feed; old events re-surfacing could alert.
+
+## 🧑 User (answer to question)
+
+Your questions have been answered: "GDACS also publishes earthquakes, which USGS already covers (M5.0+). An Orange or Red GDACS quake is almost always one we've already alerted on via USGS. What should GDACS do with earthquakes?"="Skip GDACS quakes (Recommended)", "A GDACS event can escalate over time, e.g. a cyclone going Orange → Red. Should escalation notify again?"="Notify once per level (Recommended)", "The feed also lists events that are over (iscurrent=false), like the one Orange drought from July. Ingest those?"="Current events only (Recommended)". You can now continue with these answers in mind.
+
+## 🤖 Assistant
+
+Recorded all three. Proposed plan for T14:
+
+1. **`server/src/services/sources/gdacs/index.ts`:**
+   - `parseGdacsFeed(xml)` uses the same XML parser setup as the RSS source.
+   - **Keeps** only Orange and Red alerts, only current events (`iscurrent=true`), and drops earthquakes.
+   - **Dedupe id** is event type, event id and alert level, for example `TC1001234-Red`. A cyclone that escalates from Orange to Red alerts once more; a downgrade stays silent.
+   - **Mapped to:**
+     - category Disasters
+     - the GDACS headline as the title, the description as the body
+     - "Red" or "Orange" plus GDACS's severity text as the severity
+     - the GDACS report link, upgraded to https
+     - the event start date as the time
+   - `createGdacsSource`: 10 s timeout, polled every 15 minutes (configurable by env), wired into `index.ts` beside USGS and BBC.
+2. **Fixtures:**
+   - **Real:** a trimmed copy of the real feed I just saved, including the ended Orange drought and some Green items. It shows that today's real feed yields nothing.
+   - **Edited:** a copy of that fixture, clearly marked as edited, with three changed items: a current Orange cyclone, its Red escalation, and a Red earthquake (which must be skipped).
+3. **Tests and mutation checks:** each filter, the escalation id, field mapping, and malformed items.
+4. **Live check:** a real poll. The current feed has no qualifying event, so expect "received 0". The edited-fixture tests and the pipeline cover the notify path; I'll say so plainly in the log rather than fake a live alert.
+5. **Review, decision log (D54–D56 for your three answers), commit.**
+
+OK to go ahead?
+
+## 🧑 User
+
+Yes, go ahead
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Before writing the parser, I'm checking how the XML parser handles GDACS's namespaced tags, attributes, empty tags and the leading BOM:
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Now the source:
+
+> 🔧 `Write` — /Users/frici/sonrisa-task-notifier/server/src/services/sources/gdacs/index.ts
+
+## 🤖 Assistant
+
+Fixing the `tidy` regex: my first version would leave "Aruba , Brazil".
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Reading the expected values for the edited flood item independently, with Python, so the tests don't just mirror the code:
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Now the tests:
+
+> 🔧 `Write` — /Users/frici/sonrisa-task-notifier/server/src/services/sources/gdacs/gdacs.test.ts
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+All 14 pass on the first run. Passing that quickly makes me suspicious, so the mutation checks matter here. First, wiring the source into the scheduler:
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Now the mutation checks:
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Eight of nine mutations were caught. The survivor wasn't a real any-host mutation: my sed only widened `http` to `https?` and kept the `gdacs.org` check, so it changed nothing. Redoing it properly:
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+All 9 mutations are caught. The dev server reloaded with the new source, so I'm checking its first real poll:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `mcp__Claude_Browser__preview_logs`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__Claude_Browser__preview_logs`
+
+> 🔧 `mcp__Claude_Browser__preview_logs`
+
+> 🔧 `Bash`
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+GDACS (T14) is built, wired into the poller and tested. I haven't committed because the review found a real problem that needs your call.
+
+**Checked:**
+- **Tests:** 226 pass, 14 of them new. They run against the real feed snapshot, plus an edited copy of it (clearly marked in the file) where a flood is set to Orange and a quake to Red.
+- **Mutation checks:** all 9 caught. They covered Green alerts let through, earthquakes not skipped, ended events let through, the id without the level, start date used before issue date, the flood placeholder severity, the https upgrade on other hosts, single-item feeds, and the date check.
+- **Live poll:** the real feed returns 0 events today, as expected (only Green alerts, and one ended Orange drought).
+
+**Slip of mine:** I ran the mutation checks while the dev server was watching the files. It reloaded the broken versions and polled the real feed with them. One of them stored the ended drought in the dev database as GDACS's first poll; nothing was sent. I deleted that row and confirmed a clean real poll afterwards. From now on I'll stop the server before mutation runs, and I'll record this in the validation log.
+
+**Review finding that needs your call:** the first real GDACS alert after deploy would be silently swallowed.
+- "First poll" currently means "this source has no stored events yet".
+- GDACS normally returns zero events, so nothing gets stored. It stays in first-poll state until its first real Orange/Red alert, which is then stored without notifying anyone.
+- This doesn't affect USGS or BBC, which always return items.
+
+**Proposed fix:** about 4 files.
+- A small `sources` table (name, first polled time), marked on every poll even when it returns nothing. "First poll" becomes "no row yet".
+- The migration seeds rows for sources that already have events, so the existing USGS and BBC history doesn't trigger another silent first poll.
+- Plus tests.
+
+**Two minor findings, logged for now:**
+- There's no size cap on the 550 KB feed (same gap as BBC).
+- I use the event's alert level rather than the current-episode level; the two were identical in every item.
+
+Should I add the `sources` table fix before committing T14?
+
+## 🧑 User
+
+Commit as is
+
+> 🔧 `Bash`
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+I committed T14 as is (`cf696e2`).
+
+I logged the unfixed finding as a known gap: the first real GDACS alert after deploy will be stored without notifying anyone. The README in T16 should list it.
+
+The decision log has your three choices (D54–D56). The validation log records the T14 review and my slip: the dev server reloaded the deliberately broken test versions and polled the real feed with them.
+
+The dev server is still running. What's left is T15 CoinGecko, where Markets finally gets a source, and T16 README and wrap-up. T15 closes milestone M5, so its commit will include the prompt export.
+
+Should I start T15?
+
+## 🧑 User
+
+you can stop the server and proceed with 15
+
+> 🔧 `mcp__Claude_Browser__preview_stop`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant (question)
+
+**The CoinGecko top 10 includes stablecoins (USDT, USDC). They normally never move 5%; if one does, it's a depeg, which is major market news. Keep them in?**
+
+- *Keep them (Recommended)*: Same rule for every top-10 coin; a 5% stablecoin move is exactly the kind of event worth an alert.
+- *Exclude stablecoins*: Skip a fixed list (usdt, usdc, …). Fewer coins actually covered by the rule.
+
+**CoinGecko will usually return 0 events too, so the first-poll gap you deferred in T14 now also hits Markets: the first real ≥5% move after deploy would be stored silently. Fix it now (small `sources` table marked on every poll) or keep it as a known gap?**
+
+- *Fix it in T15 (Recommended)*: ~3 extra files (schema + migration, pipeline, tests). Fixes GDACS and CoinGecko at once.
+- *Keep as known gap*: Document it in the README; both sparse sources miss their first real alert after deploy.
+
+**Is the T15 plan above OK?**
+
+- *Yes, go ahead*: Implement as described (with the answers above).
+- *Change something*: Tell me what to adjust.
+
+## 🧑 User (answer to question)
+
+Your questions have been answered: "The CoinGecko top 10 includes stablecoins (USDT, USDC). They normally never move 5%; if one does, it's a depeg, which is major market news. Keep them in?"="Keep them (Recommended)", "CoinGecko will usually return 0 events too, so the first-poll gap you deferred in T14 now also hits Markets: the first real ≥5% move after deploy would be stored silently. Fix it now (small `sources` table marked on every poll) or keep it as a known gap?"="Fix it in T15 (Recommended)", "Is the T15 plan above OK?"="Yes, go ahead". You can now continue with these answers in mind.
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Adding the `sources` table to the schema:
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Edit` — /Users/frici/sonrisa-task-notifier/server/src/services/pipeline/index.ts
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+The one failure is expected: the schema test counts tables. Updating it, and adding tests for the new rule and the migration seed:
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+231 pass. Mutation checks for the first-poll fix (dev server stopped this time):
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Write` — /Users/frici/sonrisa-task-notifier/server/src/services/sources/coingecko/index.ts
+
+> 🔧 `Bash`
+
+> 🔧 `Write` — /Users/frici/sonrisa-task-notifier/server/src/services/sources/coingecko/coingecko.test.ts
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+The code is fine; my expected value was wrong. Significant-digit formatting prints whole prices as "$58,318", without ".00", which is what I intended. Correcting the test:
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Wiring it into the scheduler and `.env.example`, then the mutation checks:
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `mcp__Claude_Browser__preview_start`
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__Claude_Browser__preview_logs`
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+No important findings, so I'm committing straight away. The deferred T14 finding is now fixed by the `sources` table:
+
+> 🔧 `ReportFindings`
+
+> 🔧 `Bash`

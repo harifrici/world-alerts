@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import { openDb, runMigrations, type Db } from './client.js';
-import { alerts, events, normalizeEmail, notifications, userChannels, users } from './schema.js';
+import { alerts, events, normalizeEmail, notifications, sources, userChannels, users } from './schema.js';
 import { seed } from './seed.js';
 
 let db: Db;
@@ -33,13 +34,33 @@ const addEvent = (externalId = 'e1') =>
     .get();
 
 describe('schema', () => {
-  it('migrations create all 5 tables', () => {
+  it('migrations create all 6 tables', () => {
     const names = db
       .all<{ name: string }>(sql`SELECT name FROM sqlite_master WHERE type = 'table'`)
       .map((r) => r.name)
       .filter((n) => !n.startsWith('sqlite_') && !n.startsWith('__drizzle'))
       .sort();
-    expect(names).toEqual(['alerts', 'events', 'notifications', 'user_channels', 'users']);
+    expect(names).toEqual(['alerts', 'events', 'notifications', 'sources', 'user_channels', 'users']);
+  });
+
+  it('migration 0001 marks every source that already has events as polled (D57), at its earliest event', () => {
+    const insert = readFileSync(new URL('../../drizzle/0001_sources.sql', import.meta.url), 'utf8')
+      .split('--> statement-breakpoint')
+      .map((stmt) => stmt.replace(/^\s*--.*$/gm, '').trim())
+      .find((stmt) => stmt.startsWith('INSERT'))!;
+    const at = (iso: string) => new Date(iso);
+    for (const [source, externalId, createdAt] of [
+      ['usgs', 'a', '2026-11-30T10:00:00Z'],
+      ['usgs', 'b', '2026-11-30T09:00:00Z'],
+      ['bbc-news', 'c', '2026-11-30T11:00:00Z'],
+    ] as const) {
+      db.insert(events).values({ source, externalId, category: 'news', title: 'T', occurredAt: new Date(), createdAt: at(createdAt) }).run();
+    }
+    db.run(sql.raw(insert));
+    expect(db.select().from(sources).orderBy(sources.name).all()).toEqual([
+      { name: 'bbc-news', firstPolledAt: at('2026-11-30T11:00:00Z') },
+      { name: 'usgs', firstPolledAt: at('2026-11-30T09:00:00Z') },
+    ]);
   });
 
   it('rejects duplicate user email', () => {

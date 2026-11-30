@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { openDb, runMigrations, type Db } from '../../db/client.js';
-import { alerts, events, notifications, userChannels, users, type Category, type ChannelType } from '../../db/schema.js';
+import { alerts, events, notifications, sources, userChannels, users, type Category, type ChannelType } from '../../db/schema.js';
 import { createChannelRegistry } from '../channels/index.js';
 import { createSlackChannel } from '../channels/slack/index.js';
 import type { Channel, NotifiableEvent } from '../channels/types.js';
@@ -202,6 +202,41 @@ describe('pipeline.ingest', () => {
       const res = await p.ingest('gdacs', [ev('g1')]);
       expect(res.backfilled).toBe(true);
       expect(deliveries).toHaveLength(0);
+    });
+
+    it('a first poll that yields nothing still counts: the first real event afterwards notifies (D57)', async () => {
+      addUser('alice@x', { categories: ['disasters'] });
+      const p = pipelineWith();
+      expect(await p.ingest('gdacs', [])).toMatchObject({ inserted: 0, backfilled: false });
+      const res = await p.ingest('gdacs', [ev('cyclone')]);
+      expect(res).toMatchObject({ inserted: 1, sent: 1, backfilled: false });
+      expect(deliveries.map((d) => d.title)).toEqual(['Event cyclone']);
+    });
+
+    it('a first poll whose events were all rejected also counts as polled', async () => {
+      addUser('alice@x', { categories: ['disasters'] });
+      const p = pipelineWith();
+      await p.ingest('gdacs', [{ ...ev('bad'), occurredAt: new Date('nope') }]);
+      expect(await p.ingest('gdacs', [ev('good')])).toMatchObject({ sent: 1, backfilled: false });
+    });
+
+    it('a first poll whose transaction fails does not end the first-poll state', async () => {
+      const p = pipelineWith();
+      db.run(sql`ALTER TABLE events RENAME TO events_gone`);
+      expect(() => p.store('usgs', [ev('q1')])).toThrow();
+      db.run(sql`ALTER TABLE events_gone RENAME TO events`);
+      expect(db.select().from(sources).all()).toEqual([]);
+      expect(p.store('usgs', [ev('q1')]).counts.backfilled).toBe(true);
+    });
+
+    it('marks the source once, keeping the first poll time', async () => {
+      const p = pipelineWith();
+      await p.ingest('usgs', [ev('a')]);
+      const first = db.select().from(sources).all();
+      await p.ingest('usgs', [ev('b')]);
+      await p.ingest('usgs', []);
+      expect(first).toHaveLength(1);
+      expect(db.select().from(sources).all()).toEqual(first);
     });
 
     it('alwaysNotify (manual events) notifies even on the very first ingest', async () => {

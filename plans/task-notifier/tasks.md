@@ -138,13 +138,13 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
     - [x] Only Orange and Red alerts are ingested
     - [x] Tests run against a real fixture
 
-- [ ] **T15 — CoinGecko source** · S · ∥ T14
+- [x] **T15 — CoinGecko source** · S · ∥ T14
   - Touches: `server/src/services/sources/coingecko/*`
   - Depends on: T11
   - Done when:
-    - [ ] Fires for a top-10 coin with absolute 24h change ≥ 5%, at most once per coin per day
-    - [ ] A 429 response is handled without crashing
-    - [ ] Tests run against a real fixture
+    - [x] Fires for a top-10 coin with absolute 24h change ≥ 5%, at most once per coin per day
+    - [x] A 429 response is handled without crashing
+    - [x] Tests run against a real fixture
 
 ## M6 – Wrap-up
 

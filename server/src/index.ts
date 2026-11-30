@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { openDb, runMigrations } from './db/client.js';
 import { startScheduler, type Scheduler } from './services/scheduler.js';
+import { createCoinGeckoSource } from './services/sources/coingecko/index.js';
 import { createGdacsSource } from './services/sources/gdacs/index.js';
 import { BBC_NEWS_FEED_URL, createRssSource } from './services/sources/rss/index.js';
 import { createUsgsSource } from './services/sources/usgs/index.js';
@@ -79,6 +80,12 @@ app
           log,
         }),
         createGdacsSource({ intervalMs: envNumber('GDACS_POLL_MS', 15 * 60_000), log }),
+        createCoinGeckoSource({
+          minChangePct: envNumber('COINGECKO_MIN_CHANGE_PCT', 5),
+          topN: envNumber('COINGECKO_TOP_N', 10),
+          intervalMs: envNumber('COINGECKO_POLL_MS', 10 * 60_000),
+          log,
+        }),
       ],
     });
   })

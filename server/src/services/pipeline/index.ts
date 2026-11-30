@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
-import { alerts, CATEGORIES, events, notifications, userChannels, type ChannelType, type NotificationStatus } from '../../db/schema.js';
+import { alerts, CATEGORIES, events, notifications, sources, userChannels, type ChannelType, type NotificationStatus } from '../../db/schema.js';
 import type { ChannelRegistry } from '../channels/index.js';
 import type { NotifiableEvent } from '../channels/types.js';
 import type { NormalizedEvent } from '../sources/types.js';
@@ -91,16 +91,22 @@ export function createPipeline(deps: { db: Db; channels: ChannelRegistry; log?: 
       });
       return [];
     });
-    if (valid.length === 0) return { counts, toNotify: [] };
+    // First-poll rule (D11/D17/D57): a source that has never completed a poll stores without notifying.
+    // Tracked in `sources`, not by "has stored events": a sparse source's first poll often yields nothing.
+    const firstIngest = !opts.alwaysNotify && !db.select({ name: sources.name }).from(sources).where(eq(sources.name, source)).get();
+    const markPolled = (tx: Pick<Db, 'insert'>) => tx.insert(sources).values({ name: source }).onConflictDoNothing().run();
 
-    // First-ingest rule (D11/D17): a source with no stored events yet is "first poll"; store, don't notify.
-    const firstIngest =
-      !opts.alwaysNotify && !db.select({ id: events.id }).from(events).where(eq(events.source, source)).limit(1).get();
+    if (valid.length === 0) {
+      markPolled(db);
+      return { counts, toNotify: [] };
+    }
 
     // Dedupe: only rows that were actually inserted move on. Re-polling the same feed sends nothing.
     // Per event, in order: alias check, then insert. One loop (not filter-then-map) so the alias check also sees
     // events inserted earlier in this same batch. The same real-world event under another id is a duplicate.
+    // The poll mark is in the same transaction: a failed batch must not end the source's first-poll state.
     const inserted = db.transaction((tx) => {
+      markPolled(tx);
       const rows: StoredEvent[] = [];
       for (const e of valid) {
         if (e.aliases?.length) {
