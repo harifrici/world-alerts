@@ -7,6 +7,7 @@ import { adminAuthHook, registerAdminAuth, type AdminCredentials } from './auth/
 import { requireUser } from './auth/session.js';
 import type { Db } from './db/client.js';
 import { registerErrorHandler } from './lib/http.js';
+import { adminOverviewRoutes } from './routes/admin/overview.js';
 import { adminUserRoutes } from './routes/admin/users.js';
 import { authRoutes } from './routes/auth.js';
 import { meAlertRoutes } from './routes/me/alerts.js';
@@ -40,7 +41,11 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   app.decorate('pipeline', createPipeline({ db: opts.db, channels, log: (msg, extra) => app.log.info(extra ?? {}, msg) }));
 
   registerErrorHandler(app);
-  app.addHook('onClose', async () => opts.db.$client.close());
+  // Shutdown: let background sends finish before the DB closes (they write notification rows).
+  app.addHook('onClose', async () => {
+    await app.pipeline.drain();
+    opts.db.$client.close();
+  });
 
   app.register(fastifyCookie, { secret: opts.sessionSecret });
   registerAdminAuth(app, { credentials: opts.admin, guardPages: serveWeb });
@@ -68,6 +73,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       // then lands the admin on the admin UI with credentials cached for later API calls.
       admin.get('/session', async (_req, reply) => reply.redirect('/admin/users'));
       admin.register(adminUserRoutes, { prefix: '/users', db: opts.db });
+      admin.register(adminOverviewRoutes, { db: opts.db });
     },
     { prefix: '/api/admin' },
   );

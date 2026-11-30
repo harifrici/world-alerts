@@ -1784,3 +1784,952 @@ All 68 pass. Next, mutation checks on the new tests: remove the clock-skew check
 > 🔧 `Bash` — Log review-fix validation notes
 
 > 🔧 `mcp__ccd_session_mgmt__export_transcript`
+
+> 🔧 `Bash` — Unpack new export; list files; scan for email and secrets
+
+> 🔧 `Bash` — Add --user-label; render main + subagent transcripts
+
+## 🤖 Assistant
+
+The redaction missed one occurrence in the raw transcript. Checking what form it takes:
+
+> 🔧 `Bash` — Show context of remaining email-like hit
+
+## 🤖 Assistant
+
+That hit is only the local part of your email address, inside one of my own grep commands, not the full address. To be safe I'll redact that word everywhere too:
+
+> 🔧 `Bash` — Re-render with local-part redaction; add prompts README; stage
+
+> 🔧 `Bash` — Distinguish email remnants from plain 'gmail' mentions
+
+## 🤖 Assistant
+
+It's clean: no trace of your address remains, and the `gmail` hits are only the SMTP options from planning. Committing M1:
+
+> 🔧 `Bash` — Make the M1 commit
+
+## 🤖 Assistant
+
+M1 is committed as `7742cb4`, which completes the walking skeleton.
+
+**Review fixes in this commit:**
+- **Session secret:** an empty `SESSION_SECRET=` falls back to the dev default with a warning, and a secret under 32 characters stops the server. I checked all three cases by actually starting the server.
+- **Stale `/api/me`:** a slow first `/api/me` response can no longer undo a successful login. This one is checked only by reading the code and by typecheck; I didn't reproduce the race in the browser.
+- **Admin catch-all:** unknown `/admin/*` paths now go to `/admin/users`, checked in the browser.
+- **Test gap:**
+  - New tests cover a future-dated session cookie and signed-but-malformed cookie values.
+  - The mutation check showed my first set of malformed values couldn't catch a loosened format check. I added a case that only the strict check rejects, and the mutation is caught now.
+  - All 68 tests pass.
+
+**Prompt history** in [process/prompts/](process/prompts/README.md):
+- The full session so far, as a readable `prompts.md` plus the raw transcript.
+- The review agent's transcript. Its "user" turns are labelled as my prompts to the agent, not yours.
+- Your email address, and its local part, is redacted everywhere. I searched the whole `process/` folder to confirm nothing remains.
+- The M0 planning snapshot was replaced by this cumulative export and is still in git history.
+
+**Still open, all logged:** logout CSRF through a plain-text form, an unhandled logout failure in the UI, and the "return to" path dropping the query string.
+
+Next is M2, email end to end. It starts with T6: a common interface for notification channels, a registry of channels, and the email channel using Ethereal. Should I start T6?
+
+## 🧑 User
+
+Start T6
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Inspect nodemailer version, types and Ethereal helpers
+
+> 🔧 `Bash` — Inspect nodemailer 10 built-in types and Ethereal URLs
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+## 🤖 Assistant
+
+From the research:
+- **Nodemailer is now version 10**, needs Node 20 or later, and **includes its own TypeScript types**. The separate `@types/nodemailer` package (version 8) is out of date for it, so we won't use it.
+- It still has the helpers we need:
+  - `createTestAccount()` calls `api.nodemailer.com` and creates a throwaway Ethereal inbox.
+  - `getTestMessageUrl(info)` returns the web preview link for a sent message.
+  - `jsonTransport` is a fake transport that records messages instead of sending them, which tests can use.
+
+**Proposed T6 design: channel interface, registry and email channel**
+
+```
+server/src/services/channels/
+  types.ts           Channel interface + NotifiableEvent
+  index.ts           registry: getChannel(type), listChannels()
+  email/index.ts     createEmailChannel({ getTransport }) + default Ethereal-backed instance
+  email/ethereal.ts  lazily creates/caches the Ethereal account
+  email/format.ts    subject/text/HTML rendering (HTML-escaped)
+  email/send-sample.ts   CLI: npm run email:sample -- <to>  (manual verification)
+```
+
+- **Channel interface:**
+  - **Properties:** `type` and `label`.
+  - **`configSchema`:** Zod, used to validate `user_channels.config`.
+  - **`configFields`:** field descriptions (name, label, input type, placeholder) so T7's Services page can draw each channel's settings form from the registry, with no page code per channel.
+  - **`defaultConfig(user)`:** for email, that's `{ to: user.email }`.
+  - **`send(config, event)`:** returns `{ previewUrl? }`, or throws; a throw is recorded as `failed` in T9.
+  - Each channel formats the event itself, since email needs HTML and Slack (T13) needs its own message blocks.
+- **Registry:** a typed partial map. Slack's entry is added in T13. Until then the database still allows `slack`, but the registry only offers email.
+- **Email channel:**
+  - Validates `{ to: email }`.
+  - Messages come from `"World Alerts" <alerts@world-alerts.local>`, with subject `[World Alerts] Disasters: <title>`, plus plain-text and HTML bodies. Every event field is escaped in the HTML.
+  - The transport is passed in. Tests use Nodemailer's `jsonTransport` or a stub, so no network is involved.
+- **Ethereal account:**
+  - Created on the first send.
+  - Creation is shared, so simultaneous sends create only one account.
+  - The credentials are cached in `server/data/ethereal.json` (gitignored) so the inbox survives restarts. `ETHEREAL_USER` and `ETHEREAL_PASS` env vars can override it.
+  - The login details are logged once, so you can also open the whole inbox at ethereal.email.
+- **Tests (Vitest):**
+  - config validation
+  - formatting, including HTML escaping
+  - `send` through `jsonTransport` returning a preview URL
+  - only one account created under concurrent sends
+  - credentials cache read and write
+  - transport errors propagate
+- **Out of scope for T6:** API routes and UI. Those are T7.
+
+**One thing needs your explicit OK:** to verify for real, I'd run `npm run email:sample` once. That calls `api.nodemailer.com` to **create a throwaway Ethereal test account**, then sends one sample email to a fake `alice@example.com` address. Ethereal captures it, and I'd open the preview link in the browser pane. Your email address isn't sent anywhere. Without your OK, I'll stop at the offline tests and you can run that command yourself.
+
+Should I go ahead with this design, including the one live run that creates the Ethereal test account?
+
+## 🧑 User
+
+Yes, incl. live run
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Add nodemailer, regenerate lockfile, ignore server/data
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Check nodemailer exported transport types
+
+> 🔧 `Bash` — Write channel types, registry, email channel, Ethereal provider, sample CLI
+
+## 🤖 Assistant
+
+Typecheck is clean. Next, the tests:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write email channel and registry tests, run suite
+
+> 🔧 `Bash` — Fix test assertion; run five email-channel mutations
+
+## 🤖 Assistant
+
+All five mutations are caught. Now the live run you approved: this creates a throwaway Ethereal account through `api.nodemailer.com` and sends one sample email to the fake `alice@example.com`.
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Live run: create Ethereal account and send sample email twice
+
+> 🔧 `mcp__Claude_Browser__navigate`
+
+> 🔧 `mcp__Claude_Browser__computer`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Save screenshot, log T6 validation and decisions, tick T6
+
+## 🤖 Assistant
+
+T6 is done and verified with a real email, but not committed yet.
+
+**What's in place**, under [server/src/services/channels/](server/src/services/channels/index.ts):
+- **[types.ts](server/src/services/channels/types.ts):** the `Channel` interface. Each channel declares a type, a label, a Zod schema for its settings, form-field descriptions for T7's settings page, default settings for a user, and a `send` that throws on failure.
+- **[index.ts](server/src/services/channels/index.ts):** the registry, plus `sendVia()`, which checks a user's saved settings against the channel's schema before sending. Slack is added in T13.
+- **[email/](server/src/services/channels/email/index.ts):**
+  - The email channel itself, with the mail transport passed in so tests don't need a network.
+  - The formatter escapes HTML, renders only `http(s)` links and keeps the subject on one line. Feed content is untrusted, so this blocks script injection, `javascript:` links and injected email headers.
+  - The Ethereal account comes from env, then from the cached `server/data/ethereal.json`, and is created only if neither exists. Creation is shared across simultaneous sends, and a failed attempt is retried.
+  - `npm run email:sample -w server` sends a sample alert for manual checks.
+
+**Verified:**
+- **Tests:** 91 pass. I broke escaping, the link filter, the one-line subject, the shared account creation and the retry, and the tests caught each one.
+- **Live run:** created the Ethereal inbox, and a second run reused it. The credentials file is readable only by you and is gitignored. In the browser, the email preview shows the escaped HTML as plain text. A screenshot is in `process/screenshots/`.
+
+**For later tasks:** Ethereal preview links are public to anyone who has the URL. T10's admin Notifications view can show them, but they shouldn't go anywhere public. That's in the validation log, and decisions D35–D36 record the channel design.
+
+Should I run a code review on T6 before committing?
+
+## 🧑 User
+
+Review first
+
+> 🔧 `Skill` — code-review
+
+## 🧑 User
+
+Skill /code-review is already loaded above; instructions unchanged. Arguments: medium
+
+> 🔧 `Bash` — Show T6 diff and new source files with line numbers
+
+> 🔧 `Bash` — Probe cache file mode and invalid-date handling; check SMTP timeouts
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+The review found **no important bugs** in T6. It reported 6 minor findings, two of which I confirmed with throwaway probes (the probe file is deleted). I'd fix three now:
+- **No SMTP timeouts** (`email/index.ts:49`). Nodemailer's defaults let a stuck SMTP server hold one send for up to 10 minutes. With the synchronous pipeline in T9, that stalls every other notification. Fix: set 10–15 s timeouts.
+- **Invalid dates crash the formatter** (`format.ts:19`, confirmed). `new Date('garbage')` makes `formatEmail` throw, and feed dates are exactly that kind of input. Fix: a guard that shows "time unknown" instead.
+- **The credentials file can stay world-readable** (`ethereal.ts:46`, confirmed). `mode: 0o600` only applies when the file is created, so overwriting an existing 0644 file keeps 0644 with the password inside. Fix: `chmod` after writing.
+
+I'd document the other three and leave them:
+- **Bad cached credentials are never replaced.** If the cached Ethereal login stops working, every send fails until the file is deleted by hand.
+- **Users can send alerts to any address.** That's harmless with Ethereal, but it needs address verification before real SMTP.
+- **`DATA_DIR` ignores `DATABASE_PATH`.**
+
+Should I fix the three I picked and document the rest?
+
+## 🧑 User
+
+Yes, fix those
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Apply the three fixes with tests; run suite and typecheck
+
+## 🤖 Assistant
+
+All 94 pass. Mutation check for each fix: (1) drop the timeouts, (2) drop the date guard, (3) drop the `chmod`.
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Mutation-check the three review fixes
+
+## 🤖 Assistant
+
+All three mutations are caught. One more live send to make sure the real transport still works with the new timeout options; it reuses the cached Ethereal account:
+
+> 🔧 `Bash` — Live sample send with timeout options
+
+> 🔧 `Bash` — Log T6 review fixes
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+I fixed the three findings in the email channel:
+- **SMTP timeouts:** connecting and the server greeting now time out after 10 s, and an idle connection after 15 s (Nodemailer's defaults were 2 min, 30 s and 10 min), so one stuck send can't stall the T9 pipeline.
+- **Invalid dates:** an event with an unparseable date now renders as "time unknown" instead of crashing the formatter.
+- **Credentials file:** it's now set to `0600` after every write, including when an existing file is overwritten.
+
+Each fix has a new test, and in each case removing the fix makes its test fail. All 94 tests pass and typecheck is clean. A live re-send through Ethereal still works with the new timeouts, and the cached credentials file is `-rw-------`.
+
+The other three are recorded as known gaps in the validation log: stale cached Ethereal credentials aren't replaced automatically, the user-editable email address has no verification, and `DATA_DIR` doesn't follow `DATABASE_PATH`.
+
+Should I commit T6?
+
+## 🧑 User
+
+yes, and move to T7 after
+
+> 🔧 `Bash` — Commit T6
+
+## 🤖 Assistant
+
+T6 is committed as `d768105`.
+
+**Proposed T7 design: the user Services page**
+
+**Server**, inside the signed-in `/api/me` route group:
+
+| Route | Behaviour |
+|---|---|
+| `GET /api/me/channels` | Returns one entry per *registered* channel (only email until T13): `{ type, label, configFields, enabled, config }`. If the user has no saved row yet, it falls back to `defaultConfig(user)` with `enabled: false`. |
+| `PUT /api/me/channels/:type` `{ enabled, config }` | A type that exists in the DB but isn't registered (`slack`, for now) returns 404; anything else unknown returns 400. Config is validated with the channel's Zod schema, and errors come back on paths like `config.to` so the form can show them on the right field. Saves with an upsert on (user, type) and returns the updated entry. |
+| `POST /api/me/channels/:type/test` | Sends a sample notification using the user's *saved* config and returns `{ previewUrl? }`. A delivery failure returns 502 with the error message. |
+
+- **Validation:** config is always validated, enabled or not, so nothing invalid gets stored. Slack's "not configured yet" state is a T13 problem.
+- **The channel registry becomes a `buildApp` option**, defaulting to the real one. Tests can then use a fake channel, so nothing hits the network. The T9 pipeline will use the same option.
+- **Isolation between users:** every query is scoped to `req.user.id`. No user ID ever comes from the URL or the request body.
+
+**Web: [Services page](web/src/user/)**
+- One card per channel, built entirely from `configFields`: an on/off switch, the config inputs, field-level errors, **Save** and **Send test**. Send test shows the Ethereal preview link when there is one.
+- Adding a channel in the registry needs no page changes.
+
+**Tests:**
+- defaults on first load
+- save, then reload
+- validation error on `config.to`
+- unregistered `slack` (404) and unknown `sms` (400)
+- signed-out 401 and encoded-path probes
+- two users can't see or overwrite each other's channels
+- test-send success and failure through the fake channel
+- mutation checks as usual
+
+**Verification:** a browser walkthrough as Alice:
+- change her email address, save it and reload
+- send a test, then open the Ethereal preview link
+- screenshot
+
+The test send uses the same cached Ethereal account as before; no new account is created.
+
+Should I go ahead with this design, including the **Send test** button and making the registry injectable?
+
+## 🧑 User
+
+Yes, go ahead
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Make the channel registry injectable
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write /api/me/channels routes; wire registry into app and test helper
+
+## 🤖 Assistant
+
+I'll also make test apps default to an *empty* channel registry, so a test that forgets to inject a fake can never reach the real Ethereal account. Now the tests:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Default empty registry in tests; signIn helper; channel route tests
+
+> 🔧 `Bash` — Let HttpError keep 5xx status; add error-handler tests
+
+> 🔧 `Bash` — Run four mutation checks on channel routes
+
+> 🔧 `Bash` — Add cross-user leak test; re-run the surviving mutant
+
+## 🤖 Assistant
+
+The leak is caught now. All 112 pass. Next, the web Services page:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write registry-driven Services page and route it
+
+## 🤖 Assistant
+
+Typecheck and build pass. Now the browser walkthrough as Alice:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `mcp__Claude_Browser__preview_start`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__find`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+Test sent, with a preview link. I'm opening the link to confirm it went to the *saved* address:
+
+> 🔧 `mcp__Claude_Browser__navigate`
+
+> 🔧 `mcp__Claude_Browser__get_page_text`
+
+> 🔧 `mcp__Claude_Browser__preview_stop`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Save screenshot, log T7, add decisions, tick T7
+
+## 🤖 Assistant
+
+T7 is done and verified, but not committed yet.
+
+**What's in place:**
+- **Server:**
+  - [routes/me/channels.ts](server/src/routes/me/channels.ts) adds three signed-in routes:
+    - list the user's channels, with defaults when nothing is saved
+    - save a channel's settings: always validated, errors returned on paths like `config.to`
+    - send a test notification using the saved settings; a delivery failure returns 502 with the reason
+  - Every query is scoped to the signed-in user.
+  - The channel registry is now a `buildApp` option, and test apps default to an empty one, so no test can reach the real Ethereal account.
+- **Web:** [ServicesPage](web/src/user/ServicesPage.tsx) builds each channel's card entirely from what the server describes: an on/off switch, the settings fields, field-level errors, Save (disabled until something changes) and **Send test** (with a preview link).
+
+**Problems found and fixed:**
+- **Error handler bug from T4.** It turned my deliberate 502 "Delivery failed: …" into a generic 500, so users would never see why a test send failed. My own errors now keep their status and message, while unexpected errors are still hidden (D38).
+- **A weak isolation test.** When I removed the per-user filter from the list route, which would leak one user's settings to another, every test still passed: Bob saved first, so the lookup happened to find his own row. I added a test where only Alice has saved and Bob must still see his own defaults. That change is caught now.
+
+**Verified:**
+- **Tests:** 112 pass, and the four mutation checks now all fail as they should.
+- **Browser, as Alice:**
+  - The server's error appears under the right field.
+  - Saving works, and the value survives a reload.
+  - A live **Send test** was delivered to the saved address, confirmed in the Ethereal preview.
+  - A screenshot is in `process/screenshots/`.
+
+**One cosmetic issue, logged:** the test email's footer says "you subscribed to News", which is misleading for a test message.
+
+Should I run a code review on T7 before committing?
+
+## 🧑 User
+
+Review first
+
+> 🔧 `Skill` — code-review
+
+## 🧑 User
+
+Skill /code-review is already loaded above; instructions unchanged. Arguments: medium
+
+> 🔧 `Bash` — Show T7 diff for modified files
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+The review found **no important bugs in T7**, just 3 minor findings:
+- **Raw transport errors reach users** (`channels.ts:99`). With real SMTP, a failed test send would show internal details such as the mail host or an authentication failure to non-admin users. With Ethereal it's harmless.
+- **No limit on test sends** (`channels.ts:90`). Combined with the editable, unverified `to` address, a script could send unlimited messages. It's the same root cause as the T6 address-verification gap.
+- **An expired session shows an error instead of the login page** (`ServicesPage.tsx:18`). The user sees "Could not load your services." rather than being sent to `/login`. This applies to the whole user app, not just this page.
+
+None of them block the MVP. If you want one fixed, I'd pick the expired-session redirect: it's a small change in the shared API wrapper or the auth context, and every user page gets it. The other two belong with "before real SMTP" in the README's known gaps.
+
+Should I add the redirect on 401 before committing T7, or commit as is?
+
+## 🧑 User
+
+Add the redirect
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Add session-expiry signal to api() and AuthProvider; build
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `mcp__Claude_Browser__preview_start`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+Still signed in from the earlier walkthrough. Now I'll kill the session behind the app's back, then edit and click Save:
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__javascript_tool`
+
+> 🔧 `mcp__Claude_Browser__preview_stop`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Log redirect fix and commit T7
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+I added the expired-session redirect and committed T7 as `cd89ab9`.
+
+**How it works:** when a request to the signed-in user API (`/api/me…`) returns 401, the user is signed out locally and sent to `/login`. The page they were on is remembered, and they return to it after signing in. Admin and login-failure 401s don't trigger this.
+
+**One design check before writing it:** the obvious version, "any 401 signs the user out", would have brought back the race from the T5 review, where a slow request from before login undoes a fresh login. So login and logout now bump a counter, and a 401 from a request that started before the latest bump is ignored.
+
+**Checked in the browser:**
+1. Signed in on Services, then cleared the session cookie behind the app's back, so the page still thought it was signed in.
+2. Clicked Save: it redirected to `/login`.
+3. Signed back in: it returned to `/services` and stayed signed in.
+4. The failed save correctly hadn't been stored.
+
+This hasn't got automated tests, because the web app has no test runner yet; the validation log says so.
+
+**Left as known gaps for before real SMTP:** raw delivery errors are shown to users, and test sends aren't throttled.
+
+Next is T8, the user Alerts page: News / Markets / Disasters on-off switches saved to the `alerts` table. It's a small task, similar to Services. Should I propose the T8 design?
+
+## 🧑 User
+
+go ahead
+
+## 🤖 Assistant
+
+**Proposed T8 design: the user Alerts page**
+
+**Server**, inside the signed-in `/api/me` group:
+
+| Route | Behaviour |
+|---|---|
+| `GET /api/me/alerts` | Returns all three categories in a fixed order: `[{ category, label, description, enabled }]`. If the user has no row for a category, it shows as `enabled: false`. |
+| `PUT /api/me/alerts/:category` `{ enabled }` | Upserts the user's row for that category. An unknown category or a malformed body returns 400. |
+
+- **Unsubscribing sets `enabled: false` and keeps the row.** Deleting the row would cascade-delete that alert's notification history (D23), and the admin Notifications view (T10) needs that history.
+- **A shared category list** in `src/domain/categories.ts`, with each category's label and its "what counts as important" description:
+  - Disasters: earthquakes of magnitude 5 or more (USGS), and GDACS orange or red alerts
+  - Markets: a top-10 cryptocurrency moving 5% or more in 24 hours
+  - News: BBC top stories
+
+  The email formatter's labels come from there too, and the importance rules (D14) become visible to users.
+- Everything is scoped to `req.user`, with no user ID ever taken from the request, as in T7.
+
+**Web: Alerts page**
+- **Three toggle cards** with the label and description. Each switch saves immediately: there's no Save button, and a failed save reverts the switch and shows an error.
+- **A warning banner** when the user has subscriptions but no enabled delivery service: "You won't receive anything until you enable a service", with a link to Services. It reuses `GET /api/me/channels`.
+
+**Tests:**
+- Defaults are all off.
+- Turning a category on, then off, keeps one row (an upsert, not a delete).
+- Validation errors and signed-out 401s.
+- **Cross-user leak test from the start:** only Alice subscribes, and Bob must still see everything off. That's the lesson from T7's mutation check.
+- Mutation checks as usual.
+
+**Verification:** a browser walkthrough as Alice (switch on, reload, switch off, the banner when email is disabled), a screenshot, then a review before committing.
+
+Should I go ahead with this design: auto-save toggles, unsubscribing as `enabled: false`, and the shared category descriptions?
+
+## 🧑 User
+
+yup
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Add shared category metadata; reuse in email formatter
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write /api/me/alerts routes and tests; run suite
+
+## 🤖 Assistant
+
+Next, the mutation checks: (1) GET not scoped to the user, (2) unsubscribe deletes the row instead, (3) PUT writes without the user scope (wrong user id), (4) GET ignores the stored `enabled` value.
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Run four mutation checks on alerts routes
+
+## 🤖 Assistant
+
+All four mutations are caught. Now the web page:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write Alerts page with auto-save toggles; route it; build
+
+## 🤖 Assistant
+
+Typecheck and build pass. Browser walkthrough as Alice:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `mcp__Claude_Browser__preview_start`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+The page matches the seeded state: News and Disasters on, Markets off, and no warning because Alice's email is enabled. Next: turn Markets on, reload, then turn it off again.
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+Markets stayed on after the reload. Now the failure path: I'll make the next save return a 500 inside the page, then click the switch. It should revert and show an error.
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__preview_stop`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Save screenshots, log T8, add decisions, tick T8
+
+## 🤖 Assistant
+
+T8 is done and verified, but not committed yet.
+
+**What's in place:**
+- **Server:**
+  - [routes/me/alerts.ts](server/src/routes/me/alerts.ts): list all three categories (off by default) and switch one on or off. Unsubscribing sets `enabled: false` and keeps the row, so the alert's notification history survives (D39).
+  - [domain/categories.ts](server/src/domain/categories.ts): the shared labels and "what counts as important" descriptions, also used by the email formatter.
+- **Web:** [AlertsPage](web/src/user/AlertsPage.tsx) has three switch cards that save immediately, with the label and description on each. A failed save reverts the switch and shows an error (D40). A warning banner appears when the user has subscriptions but no enabled delivery service.
+
+**Verified:**
+- **Tests:** 119 pass. I wrote the cross-user leak test from the start this time; that's the lesson from T7. All four mutation checks failed as they should:
+  - the list not scoped to the user
+  - unsubscribe deleting the row and its history
+  - a save going to a fixed user ID
+  - any saved row read as "on"
+- **Browser, as Alice:**
+  - The seeded state shows correctly.
+  - Switching Markets on survives a reload.
+  - I made the save return a 500 inside the page: the switch reverted and the error showed.
+  - The banner appeared after I disabled her email, linking to Services.
+  - I restored the demo state afterwards. Screenshots are in `process/screenshots/`.
+
+The web app still has no automated tests, so that UI behaviour was checked by hand only. The validation log says so.
+
+Should I run a code review on T8 before committing?
+
+## 🧑 User
+
+don't ask, always review before comitting
+
+> 🔧 `Write` — /Users/frici/.claude/projects/-Users-frici-sonrisa-task-notifier/memory/always-review-before-commit.md
+
+> 🔧 `Bash` — Check existing memory index
+
+> 🔧 `Write` — /Users/frici/.claude/projects/-Users-frici-sonrisa-task-notifier/memory/MEMORY.md
+
+> 🔧 `Bash` — Show T8 diff for review
+
+## 🤖 Assistant
+
+Saved to memory: from now on I'll always run a review before committing, without asking. Running the T8 review now:
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+No important findings; the 3 nits are reported above. Following the rule I just saved, I'm logging them and committing T8:
+
+> 🔧 `Bash` — Log T8 review and commit T8
+
+## 🤖 Assistant
+
+T8 is reviewed and committed as `d9019a7`. I've also saved your rule to memory: always run a review before committing, without asking.
+
+The review found nothing important. I logged its 3 minor findings without fixing them:
+- **An unknown category in the database would make the email formatter throw.** It used to render "undefined" instead. This can only happen if a category is removed later while old rows still exist.
+- **Fast clicks on two switches can race,** leaving a switch showing a different state from what the server saved.
+- **The Markets and Disasters descriptions name CoinGecko and GDACS.** Those sources may be cut for time, so I'll revisit the text if M5 is cut.
+
+Next is T9: the event-source interface, the manual source, and the synchronous pipeline that ingests events, removes duplicates, matches them to subscriptions, sends, and records each notification. That's the core of M2. Should I propose the T9 design?
+
+## 🧑 User
+
+yes
+
+## 🤖 Assistant
+
+**Proposed T9 design: event sources, the manual source and the synchronous pipeline**
+
+```
+server/src/services/sources/
+  types.ts        Source interface + NormalizedEvent
+  manual.ts       buildManualEvent(input) → NormalizedEvent (random externalId)
+server/src/services/pipeline/
+  index.ts        createPipeline({ db, channels, log }) → { ingest }
+  pipeline.test.ts
+server/src/services/pipeline/demo.ts   CLI: npm run pipeline:demo (manual event → real email)
+```
+
+**Source contract** (used by the polled sources from T11 on):
+- `{ name, category, intervalMs, fetch(): Promise<NormalizedEvent[]> }`
+- `fetch()` returns **only important events**: each source applies its own threshold (D14).
+- `NormalizedEvent` holds the source's own event ID, the category, title, body, URL, severity and time.
+- The manual source isn't polled. T10's admin form will build an event and call `ingest` directly.
+
+**`ingest(source, events, { alwaysNotify? })`, step by step:**
+1. **First-poll rule (D17):** before inserting anything, check whether the source has any rows in `events`. If it has none and `alwaysNotify` isn't set, store the events and notify nobody. Manual events always pass `alwaysNotify`.
+2. **Remove duplicates:** insert with `onConflictDoNothing` on (source, source event ID). Only rows that were really inserted go further, so re-polling the same feed sends nothing.
+3. **Match:** find enabled alerts for the event's category, then each subscribed user's *enabled* channels.
+   - A channel type that isn't registered (for example an enabled `slack` row before T13) is skipped.
+   - A user with no enabled channels gets nothing.
+4. **Send each match one after another, inline,** with no queue (D10). The SMTP timeouts from T6 cap how long one send can take.
+5. **Record each send** as a `notifications` row: `sent` with the preview URL, or `failed` with the error message (truncated to 500 characters). One failure doesn't stop the remaining sends.
+6. **Return counts:** `{ received, inserted, sent, failed, backfilled }`.
+
+The pipeline is created in `buildApp` with the same injectable channel registry, ready for T10's admin route and T11's scheduler.
+
+**Tests**, with fake channels and an in-memory database:
+- Removing duplicates: the same event twice gives one event and one round of notifications.
+- Only enabled alerts in the matching category, and only enabled channels.
+- A failure is recorded and the other sends continue.
+- An unregistered channel is skipped.
+- First poll stores without notifying; the second poll notifies only for new events; manual events notify even on a first ingest.
+- Several users and channels, and the returned counts.
+- Mutation checks.
+
+**Live check:** `npm run pipeline:demo` ingests one manual Disasters event into the dev database. Alice is subscribed to Disasters, so she should get a real Ethereal email, using the cached account. I'll open the preview link and check the `notifications` row.
+
+Should I go ahead with this design, including the sequential sending and the `pipeline:demo` live check?
+
+## 🧑 User
+
+yes
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write source types and manual event builder
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write pipeline, wire into app, add demo CLI
+
+## 🤖 Assistant
+
+Typecheck is clean and the existing 119 tests still pass. Now the pipeline tests:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write pipeline and manual-event tests; run suite
+
+> 🔧 `Bash` — Run six mutation checks on the pipeline
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Show dev DB subscriptions, then run the live pipeline demo
+
+> 🔧 `mcp__Claude_Browser__navigate`
+
+> 🔧 `mcp__Claude_Browser__computer`
+
+## 🤖 Assistant
+
+The end-to-end run works: a manual Disasters event went through the pipeline and reached Alice's inbox with the right subject, metadata and footer. Saving the screenshot and logging, then the review:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Save screenshot, log T9, add decisions
+
+## 🤖 Assistant
+
+Running the review on T9 now. One suspicion is worth testing before I report it: what happens when a feed produces an Invalid Date?
+
+> 🔧 `Bash` — Probe pipeline behaviour on an Invalid Date event
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+The review found **one important bug**, which I confirmed with a probe:
+- **One bad event aborts the whole batch, forever** (`pipeline/index.ts:46`). The pipeline doesn't validate events before inserting them.
+  - What happens: an event with an Invalid Date hits a database constraint, the transaction rolls back and nothing is stored, including the valid events in the same batch.
+  - Why it repeats: nothing was stored, so the next poll fetches the same bad item and fails again. With a real RSS feed in T12, one item with an unparseable `pubDate` would silence that source until the item drops out of the feed.
+  - Fix: validate each event before inserting it (non-empty title, known category, valid date, length limits). Skip invalid ones with a log line, count them in the result as `rejected`, and let the rest go through.
+- **Callers wait for every send** (nit, mostly a T10 concern). Sending is inline and one at a time, so the admin's "trigger event" request would wait for all of it. With many subscribers and slow SMTP, the browser can time out, and a retry creates a duplicate manual event. I'd handle it in T10 by responding as soon as the event is stored.
+
+Should I fix the batch-abort bug now, with a regression test, and leave the second one for T10?
+
+## 🧑 User
+
+sounds good
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Add per-event validation with rejected count to pipeline
+
+## 🧑 User
+
+[Request interrupted by user]
+
+## 🧑 User
+
+start again
+
+## 🤖 Assistant
+
+The previous run hung past three minutes and was stopped. I'll rerun the steps one at a time to find which one hangs, starting with typecheck on its own:
+
+> 🔧 `Bash` — Kill leftover processes; run server typecheck alone with timing
+
+## 🤖 Assistant
+
+Typecheck is clean and fast (5 s), so the hang is in the tests. Running only the pipeline tests:
+
+> 🔧 `Bash` — Run pipeline tests alone with a 5s per-test timeout
+
+> 🔧 `Bash` — Fix result assertions, add regression tests, run full suite with timeouts
+
+> 🔧 `Bash` — Run full suite summary with timing
+
+## 🤖 Assistant
+
+The full suite passes in about 6 s: 141 tests in 11 files. Since the earlier hang came from the root `npm test` command, I'll rerun exactly that, timed, to check whether it reproduces:
+
+> 🔧 `Bash` — Re-run the exact earlier command (root typecheck + test), timed
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Mutation-check: bypass event validation
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Log fix and hang note; commit T9
+
+> 🔧 `ReportFindings`
+
+> 🔧 `Bash` — Tick T9 in tasks.md and commit the missed update
+
+## 🤖 Assistant
+
+T9 is fixed, reviewed and committed as `8b90857`. I'd forgotten to tick T9 in `tasks.md`; a small follow-up commit, `c6b6354`, fixes that.
+
+**The batch-abort bug is fixed:**
+- **What changed:** every event is now checked before it's stored. Missing ID, empty title, unknown category or invalid date rejects that event, which is logged and counted as `rejected`. Overlong text is truncated. The valid events in a batch always go through.
+- **Tests:** three regression tests cover a mixed good/bad batch, the rejection and truncation rules, and an all-bad batch. Turning the validation off makes all three fail. All 141 tests pass.
+
+**About the hang you interrupted:** I reran everything step by step and couldn't reproduce it.
+
+| Step | Time |
+|---|---|
+| Typecheck | 5 s |
+| Pipeline tests | milliseconds |
+| Full suite | 6 s |
+| The exact original command | 12 s |
+
+The only difference was that I'd killed leftover `vitest` and `tsc` processes first, so a stale process from earlier runs is the likely cause, but that isn't proven. It's logged as unexplained.
+
+**Carried into T10:** the admin "trigger event" request shouldn't wait for every send. It should respond once the event is stored, with the sends continuing in the background.
+
+Next is T10, which completes M2:
+- the admin Alerts view: every user's subscriptions
+- the admin Notifications view: status, error and preview link
+- the manual "trigger event" form
+
+Should I propose the T10 design?
+
+## 🧑 User
+
+go ahead
+
+## 🤖 Assistant
+
+**Proposed T10 design: admin Alerts and Notifications views, plus the manual trigger.** This completes M2.
+
+**Pipeline change: respond before sending**, from the T9 review.
+- Split `ingest` into two steps:
+  - `store(source, events, opts)` does validation, removing duplicates and the first-poll rule, and returns the newly stored events plus counts.
+  - `notify(events)` matches, sends and records.
+
+  `ingest` is still `store` followed by `notify`, so the scheduler (T11) is unchanged.
+- **Background sends are tracked.** `pipeline.notifyInBackground(events)` keeps each running send batch in a set, and `pipeline.drain()` waits for them all.
+  - Tests call `drain()` to wait for sends to finish.
+  - App shutdown (`onClose`) calls it too, so stopping the server doesn't cut off sends halfway.
+
+**Server**, inside the existing Basic-auth `/api/admin` group:
+
+| Route | Behaviour |
+|---|---|
+| `GET /api/admin/alerts` | Read-only: every user with their 3 category switches (`{ user, categories: { news, markets, disasters } }`). Subscriptions stay the user's to manage. |
+| `GET /api/admin/notifications?status=&before=&limit=` | Newest first. Joins the notification with its user, channel and event (title, category, source, severity), plus status, error and preview link. Paged by notification ID (`before`); limit 50 by default, 200 at most. Also returns totals per status for a summary line. |
+| `POST /api/admin/events/manual` `{ category, title, body?, url?, severity? }` | Checks the input with the existing manual-event validator and stores the event, then **returns 202 `{ eventId }` straight away**. Sending continues in the background. |
+
+**Admin UI:**
+- **`/admin/alerts`:** a table of users × News / Markets / Disasters showing on or off, with a category filter.
+- **`/admin/notifications`:**
+  - a **Trigger event** form (category, title, body, URL, severity) with field errors; the button stays disabled while submitting, to avoid double sends
+  - a status summary (sent and failed)
+  - a status filter
+  - the table: time, user, event, channel, a status badge, the error (shortened, full text on hover) and a **View** link to the preview
+  - **Refresh** and **Load more** buttons
+- Preview links are public to anyone who has the URL (noted in T6), which is fine because this view is admin-only.
+
+**Tests:**
+- Auth, including encoded-path probes, for all three routes.
+- Alerts listing.
+- Notifications ordering, filtering, paging and the limit cap.
+- Trigger: a 400 with field errors for bad input; the 202 arrives *while the send is still pending* (a fake channel that waits for the test's signal); after `drain()` the rows are recorded.
+- Shutdown waits for in-flight sends.
+- Mutation checks, then a review before committing.
+
+**Verification:** a browser walkthrough as admin. Trigger a Disasters event, watch it appear as `sent` for Alice, open the preview link, screenshot. Then the M2 milestone: export the prompt history, then commit.
+
+Should I go ahead with this design, including the background sends with `drain()` and the read-only admin Alerts view?
+
+## 🧑 User
+
+yes
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Read` — /Users/frici/sonrisa-task-notifier/server/src/services/pipeline/index.ts
+
+> 🔧 `Bash` — Split pipeline into store/notify with tracked background sends
+
+## 🤖 Assistant
+
+The refactor is clean and all 141 existing tests still pass. Next, the admin routes:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write admin alerts/notifications/trigger routes; register them
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write admin overview tests; run suite and typecheck
+
+> 🔧 `Bash` — Run six mutation checks for T10
+
+## 🤖 Assistant
+
+All six mutations are caught. Now the admin UI:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write admin Alerts and Notifications pages; route them; build
+
+> 🔧 `Bash` — Fix unknown-in-JSX type errors; drop unused ComingSoon; rebuild
+
+## 🤖 Assistant
+
+Typecheck and build are clean. Browser walkthrough as admin:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `mcp__Claude_Browser__preview_start`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+The admin credentials aren't cached in this tab, so the page shows the sign-in prompt banner. I'll click **Sign in** to trigger the browser's credential prompt:
+
+> 🔧 `mcp__Claude_Browser__find`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__find`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+The filter works and the real email isn't on screen. Now the Notifications page, where I'll trigger a Disasters event:
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+The T9 demo notification is listed (1 sent). First a bad submission (blank title and a `javascript:` link) to check field errors, then a real trigger with real keyboard input:
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__navigate`
+
+> 🔧 `mcp__Claude_Browser__get_page_text`
+
+> 🔧 `mcp__Claude_Browser__preview_stop`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Save screenshots, log T10, add decisions, tick T10
+
+## 🤖 Assistant
+
+Running the T10 review:
+
+> 🔧 `ReportFindings`

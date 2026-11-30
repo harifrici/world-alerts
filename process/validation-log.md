@@ -226,3 +226,29 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
   - **Regression tests:** a mixed good/bad batch, the rejection rules plus truncation, and an all-bad batch. Bypassing the validation fails all 3. Tests 141/141.
   - **Deferred to T10 (user's choice):** inline sequential sends make the admin trigger request wait for every send. The plan is to respond once the event is stored.
 - **Unexplained hang:** the first test run after this fix hung for over 3 minutes and was stopped. Rerunning step by step: typecheck 5 s, pipeline tests ms, full suite 6 s, and the exact original command 12 s. Not reproduced. The only difference was that leftover `vitest`/`tsc` processes had been killed first, so a stale process is the likely cause, but this is **not proven**. Added `--testTimeout` when investigating; watch for recurrence.
+
+## T10: admin Alerts and Notifications views, manual trigger (2026-11-30)
+
+- **Addressed the deferred T9 review finding.** The pipeline is split into `store()` (sync) and `notify()`, plus `notifyInBackground()`, which tracks in-flight sends, and `drain()`. The manual trigger stores the event, answers **202** at once and sends in the background. `app.close()` drains before closing the DB, so shutdown doesn't cut sends off mid-write.
+- **Tests:** 13 new (154 total), passed on the first run, so **6 mutations were checked; all were caught:**
+  1. The trigger awaits sends inline: the "202 while pending" and shutdown tests time out.
+  2. The DB is closed before draining.
+  3. `drain()` is a no-op.
+  4. The status filter is ignored.
+  5. The admin alerts view ignores `enabled`.
+  6. `before` paging is ignored.
+- **How "202 before sending" is tested:** a fake channel's `send` waits on a promise the test controls. The test asserts the 202 arrived with zero sends and zero rows, then releases it, drains, and asserts the row exists. The shutdown test wraps `db.$client.close` to count notification rows at the moment of closing (expected 1).
+- **Typecheck caught two `{error && <X/>}` expressions on `unknown` values** that `vite build` accepted (Vite doesn't type-check), so typecheck stays a separate required step.
+- **Browser limitation:** the embedded browser pane doesn't show the native Basic-auth dialog. Clicking "Sign in" rendered the 401 JSON body. (In T4 auth succeeded for reasons that weren't clear.) To still test the real UI against the real server, I added a page-level `fetch` shim that adds the dev admin credentials (project default) to `/api/admin` calls, and navigated client-side so it survived. **The native sign-in prompt itself wasn't verified in T10.**
+- **Browser walkthrough (admin):**
+  - Alerts table matches the DB, and the category filter works.
+  - Notifications: the T9 demo row is listed. A bad submit (blank title, `javascript:` URL) shows "Title is required" and "Enter an http(s) URL" on the right fields.
+  - A valid Disasters trigger shows "stored, sending in the background". The auto-refresh 1.5 s later already shows the new `sent` row (Alice, `disasters · Red · manual`, View link), and the Ethereal preview confirms `To: <alice@example.com>`.
+  - Screenshots: `t10-admin-alerts-filtered.jpg`, `t10-admin-notifications-trigger.jpg`.
+- **Privacy catch during the walkthrough:** the dev DB contains a user the human created during manual testing, with their **real email address**, visible in the admin Alerts table. The saved screenshot uses the "subscribed to Disasters" filter, which hides that row. Both saved screenshots were checked for the address (`hasRealEmail: false`).
+- **UX limit noticed:** the post-trigger auto-refresh is a fixed 1.5 s. A slow send would appear only after a manual Refresh (it happened to be fast enough here).
+- **Code review (AI, medium) of T10: no important bugs; 3 nits, logged and not fixed:**
+  - Changing the Notifications filter during "Load more" can append stale rows.
+  - The trigger says "sending" even with zero recipients (no count returned).
+  - The admin Alerts endpoint is unpaged and O(users × alerts).
+- **M2 prompt export:** re-rendered the cumulative session plus the review-agent transcript, redacting the human's email and its local part. Then scanned `process/`, `scripts/`, `plans/`, `docs/`, `server/src` and `web/src` for both (none left), for token and webhook patterns (none), and for the Ethereal password (never printed, so absent).

@@ -2,8 +2,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import AdminLayout from './admin/AdminLayout';
+import AdminAlertsPage from './admin/AlertsPage';
+import AdminNotificationsPage from './admin/NotificationsPage';
 import UsersPage from './admin/UsersPage';
-import ComingSoon from './components/ComingSoon';
 import { AuthProvider, RequireUser } from './lib/auth';
 import Login from './pages/Login';
 import AlertsPage from './user/AlertsPage';
@@ -19,8 +20,8 @@ createRoot(document.getElementById('root')!).render(
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<Navigate to="users" replace />} />
           <Route path="users" element={<UsersPage />} />
-          <Route path="alerts" element={<ComingSoon title="Alerts" task="T10" />} />
-          <Route path="notifications" element={<ComingSoon title="Notifications" task="T10" />} />
+          <Route path="alerts" element={<AdminAlertsPage />} />
+          <Route path="notifications" element={<AdminNotificationsPage />} />
           {/* Absolute target: a relative "users" inside a splat route would resolve under the splat and loop. */}
           <Route path="*" element={<Navigate to="/admin/users" replace />} />
         </Route>

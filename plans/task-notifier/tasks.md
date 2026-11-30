@@ -91,13 +91,13 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
     - [x] Re-ingesting the same event sends nothing
     - [x] Tests cover dedupe, matching and the failure path
 
-- [ ] **T10 — Admin Alerts and Notifications views, manual trigger** · M
+- [x] **T10 — Admin Alerts and Notifications views, manual trigger** · M
   - Touches: `server/src/routes/admin/*`, `web/src/admin/*`
   - Depends on: T4, T9
   - Done when:
-    - [ ] The admin sees every alert by user, and every notification with status, error and preview link
-    - [ ] The trigger form creates a manual event
-    - [ ] Demo: a subscribed demo user gets an Ethereal email; the screenshot is saved
+    - [x] The admin sees every alert by user, and every notification with status, error and preview link
+    - [x] The trigger form creates a manual event
+    - [x] Demo: a subscribed demo user gets an Ethereal email; the screenshot is saved
 
 ## M3 – Real sources
 

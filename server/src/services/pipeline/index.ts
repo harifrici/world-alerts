@@ -18,8 +18,25 @@ export type IngestResult = {
   backfilled: boolean;
 };
 
+export type StoredEvent = typeof events.$inferSelect;
+
+export type StoreResult = {
+  counts: Pick<IngestResult, 'received' | 'rejected' | 'inserted' | 'backfilled'>;
+  /** Newly stored events that should be notified (empty on a backfilled first ingest). */
+  toNotify: StoredEvent[];
+};
+
 export type Pipeline = {
+  /** Validate → dedupe → store, applying the first-ingest rule. Synchronous (SQLite). */
+  store(source: string, events: NormalizedEvent[], opts?: { alwaysNotify?: boolean }): StoreResult;
+  /** Match → send → record, for already-stored events. */
+  notify(events: StoredEvent[]): Promise<{ sent: number; failed: number }>;
+  /** store + notify, awaited. Used by the scheduler (T11) and the demo script. */
   ingest(source: string, events: NormalizedEvent[], opts?: { alwaysNotify?: boolean }): Promise<IngestResult>;
+  /** Fire-and-forget notify, tracked so drain() can wait for it (HTTP requests don't wait for sends). */
+  notifyInBackground(events: StoredEvent[]): void;
+  /** Resolves when all background sends have finished. Called on shutdown and in tests. */
+  drain(): Promise<void>;
 };
 
 const MAX_ERROR_LENGTH = 500;
@@ -50,108 +67,131 @@ const eventSchema = z.object({
 });
 
 /**
- * Synchronous pipeline (D10): store → dedupe → match → send inline → record. No queue or retries yet.
- * Sends run one after another; SMTP timeouts (T6) bound how long one send can take.
+ * Synchronous pipeline (D10): store → dedupe → match → send → record. No queue or retries yet.
+ * Sends run one after another; SMTP timeouts (T6) bound how long one send can take. HTTP callers use
+ * store() + notifyInBackground() so a request never waits for every send (T9 review).
  */
 export function createPipeline(deps: { db: Db; channels: ChannelRegistry; log?: (msg: string, extra?: object) => void }): Pipeline {
   const { db, channels } = deps;
   const log = deps.log ?? (() => {});
+  const inFlight = new Set<Promise<unknown>>();
+
+  const store: Pipeline['store'] = (source, incoming, opts = {}) => {
+    const counts = { received: incoming.length, rejected: 0, inserted: 0, backfilled: false };
+
+    const valid = incoming.flatMap((e) => {
+      const parsed = eventSchema.safeParse(e);
+      if (parsed.success) return [parsed.data];
+      counts.rejected++;
+      log('rejected malformed event', {
+        source,
+        externalId: (e as { externalId?: unknown })?.externalId,
+        issues: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
+      });
+      return [];
+    });
+    if (valid.length === 0) return { counts, toNotify: [] };
+
+    // First-ingest rule (D11/D17): a source with no stored events yet is "first poll"; store, don't notify.
+    const firstIngest =
+      !opts.alwaysNotify && !db.select({ id: events.id }).from(events).where(eq(events.source, source)).limit(1).get();
+
+    // Dedupe: only rows that were actually inserted move on. Re-polling the same feed sends nothing.
+    const inserted = db.transaction((tx) =>
+      valid
+        .map((e) =>
+          tx
+            .insert(events)
+            .values({
+              source,
+              externalId: e.externalId,
+              category: e.category,
+              title: e.title,
+              body: e.body,
+              url: e.url,
+              severity: e.severity,
+              occurredAt: e.occurredAt,
+            })
+            .onConflictDoNothing()
+            .returning()
+            .get(),
+        )
+        .filter((row): row is NonNullable<typeof row> => row !== undefined),
+    );
+    counts.inserted = inserted.length;
+
+    if (firstIngest) {
+      counts.backfilled = true;
+      log('first ingest for source: stored without notifying', { source, inserted: inserted.length });
+      return { counts, toNotify: [] };
+    }
+    return { counts, toNotify: inserted };
+  };
+
+  const notify: Pipeline['notify'] = async (stored) => {
+    const totals = { sent: 0, failed: 0 };
+    for (const ev of stored) {
+      // Every enabled alert for this category × that user's enabled channels.
+      const targets = db
+        .select({ alertId: alerts.id, channel: userChannels.type, config: userChannels.config })
+        .from(alerts)
+        .innerJoin(userChannels, and(eq(userChannels.userId, alerts.userId), eq(userChannels.enabled, true)))
+        .where(and(eq(alerts.category, ev.category), eq(alerts.enabled, true)))
+        .orderBy(asc(alerts.id), asc(userChannels.type))
+        .all();
+
+      const notifiable: NotifiableEvent = {
+        source: ev.source,
+        category: ev.category,
+        title: ev.title,
+        body: ev.body,
+        url: ev.url,
+        severity: ev.severity,
+        occurredAt: ev.occurredAt,
+      };
+
+      for (const t of targets) {
+        if (!channels.getChannel(t.channel)) continue; // e.g. an enabled 'slack' row before T13
+
+        let status: NotificationStatus;
+        let error: string | null = null;
+        let previewUrl: string | null = null;
+        try {
+          previewUrl = (await channels.sendVia(t.channel, t.config, notifiable)).previewUrl ?? null;
+          status = 'sent';
+        } catch (err) {
+          status = 'failed';
+          error = (err instanceof Error ? err.message : String(err)).slice(0, MAX_ERROR_LENGTH);
+          log('notification failed', { eventId: ev.id, alertId: t.alertId, channel: t.channel, error });
+        }
+
+        db.insert(notifications)
+          .values({ alertId: t.alertId, eventId: ev.id, channel: t.channel as ChannelType, status, error, previewUrl })
+          .onConflictDoNothing()
+          .run();
+        totals[status]++;
+      }
+    }
+    return totals;
+  };
 
   return {
-    async ingest(source, incoming, opts = {}) {
-      const result: IngestResult = { received: incoming.length, rejected: 0, inserted: 0, sent: 0, failed: 0, backfilled: false };
-
-      const valid = incoming.flatMap((e) => {
-        const parsed = eventSchema.safeParse(e);
-        if (parsed.success) return [parsed.data];
-        result.rejected++;
-        log('rejected malformed event', {
-          source,
-          externalId: (e as { externalId?: unknown })?.externalId,
-          issues: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
-        });
-        return [];
-      });
-      if (valid.length === 0) return result;
-
-      // First-ingest rule (D11/D17): a source with no stored events yet is "first poll"; store, don't notify.
-      const firstIngest =
-        !opts.alwaysNotify && !db.select({ id: events.id }).from(events).where(eq(events.source, source)).limit(1).get();
-
-      // Dedupe: only rows that were actually inserted move on. Re-polling the same feed sends nothing.
-      const inserted = db.transaction((tx) =>
-        valid
-          .map((e) =>
-            tx
-              .insert(events)
-              .values({
-                source,
-                externalId: e.externalId,
-                category: e.category,
-                title: e.title,
-                body: e.body,
-                url: e.url,
-                severity: e.severity,
-                occurredAt: e.occurredAt,
-              })
-              .onConflictDoNothing()
-              .returning()
-              .get(),
-          )
-          .filter((row): row is NonNullable<typeof row> => row !== undefined),
-      );
-      result.inserted = inserted.length;
-
-      if (firstIngest) {
-        result.backfilled = true;
-        log('first ingest for source: stored without notifying', { source, inserted: inserted.length });
-        return result;
-      }
-
-      for (const ev of inserted) {
-        // Every enabled alert for this category × that user's enabled channels.
-        const targets = db
-          .select({ alertId: alerts.id, channel: userChannels.type, config: userChannels.config })
-          .from(alerts)
-          .innerJoin(userChannels, and(eq(userChannels.userId, alerts.userId), eq(userChannels.enabled, true)))
-          .where(and(eq(alerts.category, ev.category), eq(alerts.enabled, true)))
-          .orderBy(asc(alerts.id), asc(userChannels.type))
-          .all();
-
-        const notifiable: NotifiableEvent = {
-          source,
-          category: ev.category,
-          title: ev.title,
-          body: ev.body,
-          url: ev.url,
-          severity: ev.severity,
-          occurredAt: ev.occurredAt,
-        };
-
-        for (const t of targets) {
-          if (!channels.getChannel(t.channel)) continue; // e.g. an enabled 'slack' row before T13
-
-          let status: NotificationStatus;
-          let error: string | null = null;
-          let previewUrl: string | null = null;
-          try {
-            previewUrl = (await channels.sendVia(t.channel, t.config, notifiable)).previewUrl ?? null;
-            status = 'sent';
-          } catch (err) {
-            status = 'failed';
-            error = (err instanceof Error ? err.message : String(err)).slice(0, MAX_ERROR_LENGTH);
-            log('notification failed', { eventId: ev.id, alertId: t.alertId, channel: t.channel, error });
-          }
-
-          db.insert(notifications)
-            .values({ alertId: t.alertId, eventId: ev.id, channel: t.channel as ChannelType, status, error, previewUrl })
-            .onConflictDoNothing()
-            .run();
-          if (status === 'sent') result.sent++;
-          else result.failed++;
-        }
-      }
-      return result;
+    store,
+    notify,
+    async ingest(source, incoming, opts) {
+      const { counts, toNotify } = store(source, incoming, opts);
+      const { sent, failed } = await notify(toNotify);
+      return { ...counts, sent, failed };
+    },
+    notifyInBackground(stored) {
+      if (stored.length === 0) return;
+      const job = notify(stored)
+        .catch((err) => log('background notify crashed', { error: err instanceof Error ? err.message : String(err) }))
+        .finally(() => inFlight.delete(job));
+      inFlight.add(job);
+    },
+    async drain() {
+      while (inFlight.size > 0) await Promise.all([...inFlight]);
     },
   };
 }
