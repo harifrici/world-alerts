@@ -12,6 +12,13 @@ import { authRoutes } from './routes/auth.js';
 import { meAlertRoutes } from './routes/me/alerts.js';
 import { meChannelRoutes } from './routes/me/channels.js';
 import { defaultChannels, type ChannelRegistry } from './services/channels/index.js';
+import { createPipeline, type Pipeline } from './services/pipeline/index.js';
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    pipeline: Pipeline;
+  }
+}
 
 const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
 
@@ -28,6 +35,10 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   const app = Fastify({ logger: process.env.NODE_ENV !== 'test' });
   const serveWeb = Boolean(opts.serveWeb && existsSync(webDist));
 
+  const channels = opts.channels ?? defaultChannels;
+  // One pipeline per app, sharing the injected channel registry. Used by the admin trigger (T10) and the scheduler (T11).
+  app.decorate('pipeline', createPipeline({ db: opts.db, channels, log: (msg, extra) => app.log.info(extra ?? {}, msg) }));
+
   registerErrorHandler(app);
   app.addHook('onClose', async () => opts.db.$client.close());
 
@@ -42,7 +53,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     async (me) => {
       me.addHook('onRequest', requireUser(opts.db));
       me.get('/', async (req) => req.user);
-      me.register(meChannelRoutes, { prefix: '/channels', db: opts.db, channels: opts.channels ?? defaultChannels });
+      me.register(meChannelRoutes, { prefix: '/channels', db: opts.db, channels });
       me.register(meAlertRoutes, { prefix: '/alerts', db: opts.db });
     },
     { prefix: '/api/me' },

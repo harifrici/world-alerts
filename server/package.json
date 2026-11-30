@@ -10,7 +10,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
-    "email:sample": "tsx --env-file-if-exists=.env src/services/channels/email/send-sample.ts"
+    "email:sample": "tsx --env-file-if-exists=.env src/services/channels/email/send-sample.ts",
+    "pipeline:demo": "tsx --env-file-if-exists=.env src/services/pipeline/demo.ts"
   },
   "dependencies": {
     "@fastify/basic-auth": "^6.3.1",

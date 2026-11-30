@@ -205,3 +205,24 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
   - `formatEmail` now throws on a category missing from `CATEGORY_INFO` (it used to render "undefined"). Can happen if a category is later removed while rows remain (no CHECK, D25).
   - Alerts page: a single `pending` slot lets fast toggles on two switches race, so the UI can disagree with the server.
   - Category descriptions name CoinGecko and GDACS, which may be cut (D16). Revisit the text if M5 is cut.
+
+## T9: source interface, manual source and synchronous pipeline (2026-11-30)
+
+- **Pipeline** (`services/pipeline`): first-ingest check, insert with `onConflictDoNothing` (only really-inserted rows go on), match enabled alerts × enabled user channels, send one after another, record a `sent` or `failed` row (error truncated to 500 characters) and keep going after a failure. Unregistered channel types are skipped.
+- **Manual event input** (`sources/manual.ts`) is validated with Zod: title required, empty optionals dropped, URL must be `http(s)` (`javascript:` rejected). The email formatter's link filter stays as a second line of defence.
+- **Tests:** 19 new tests passed on the first run (138 total), so **6 mutations were checked; all were caught:**
+  1. No first-ingest rule.
+  2. Ignoring `alerts.enabled`.
+  3. Ignoring `userChannels.enabled`.
+  4. Ignoring the category.
+  5. Aborting on the first failure.
+  6. Notifying for every stored event of the source (no dedupe).
+
+  Mutations 2–4 are each caught by one combined test whose exact-recipient assertion (`['target@x']`) distinguishes them.
+- **Checked the expectation before the live run:** read the dev DB first. Only Alice has Disasters enabled with email on; Bob only has Markets. So the expected result was exactly one `sent` row, for Alice.
+- **Live `npm run pipeline:demo`:** `{ received: 1, inserted: 1, sent: 1, failed: 0, backfilled: false }` and one notification row (alert 2 = Alice/disasters, sent, preview URL). The preview shows `To: <alice@example.com>` with the right subject, severity, source and footer. Screenshot: `t9-pipeline-demo-email.jpg`.
+- **Code review (AI, medium) of T9 found an important bug, confirmed by a probe before reporting.** The pipeline didn't validate events. An Invalid Date bound as NULL hit `NOT NULL constraint failed: events.occurred_at`, the transaction rolled back, the valid events in the same batch were lost and `ingest` threw. Nothing was stored, so the next poll would fail the same way, and a single bad RSS `pubDate` would have silenced that source (T12).
+  - **Fix:** a Zod check on every event before insert. Missing id, empty title, unknown category or an invalid date rejects that event (logged; new `rejected` count); overlong title, body, URL and severity are truncated. Valid events always go through.
+  - **Regression tests:** a mixed good/bad batch, the rejection rules plus truncation, and an all-bad batch. Bypassing the validation fails all 3. Tests 141/141.
+  - **Deferred to T10 (user's choice):** inline sequential sends make the admin trigger request wait for every send. The plan is to respond once the event is stored.
+- **Unexplained hang:** the first test run after this fix hung for over 3 minutes and was stopped. Rerunning step by step: typecheck 5 s, pipeline tests ms, full suite 6 s, and the exact original command 12 s. Not reproduced. The only difference was that leftover `vitest`/`tsc` processes had been killed first, so a stale process is the likely cause, but this is **not proven**. Added `--testTimeout` when investigating; watch for recurrence.
