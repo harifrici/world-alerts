@@ -158,10 +158,10 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
 
 ## M6 – Wrap-up
 
-- [ ] **T16 — README, retrospective and final export** · M
+- [x] **T16 — README, retrospective and final export** · M
   - Touches: `README.md`, `process/*`
   - Depends on: all of the above
   - Done when:
-    - [ ] README covers setup, running, the architecture, the importance rules, trade-offs, known limitations and next steps
-    - [ ] Short retrospective: what the AI got wrong and how it was caught
-    - [ ] Final prompt export, and screenshots are complete
+    - [x] README covers setup, running, the architecture, the importance rules, trade-offs, known limitations and next steps
+    - [x] Short retrospective: what the AI got wrong and how it was caught
+    - [x] Final prompt export, and screenshots are complete

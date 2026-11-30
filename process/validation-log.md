@@ -432,6 +432,23 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
   - Register ignores the "return to" page that Login honours.
 - **Tests:** 250/250; server and web typecheck clean.
 
+## T16: README, retrospective and final export (2026-11-30)
+
+- **README claims checked against the code,** not written from memory. The seed's demo users and their channels and alerts were read from `seed.ts`, which corrected my first draft: Bob has email on. Ports, scripts, env variables and the production `serveWeb` switch were checked too.
+- **The quick start was verified from a clean clone** (`git clone` into the scratchpad, Node 24):
+  - `npm ci` → `npm run db:seed` (migrates a fresh DB, seeds 2 users) → `npm test` 250/250 → `npm run typecheck` → `npm run build`.
+  - Before the build, 5 tests were skipped: the production page-guard tests only run once `web/dist` exists. After the build, all 250 ran.
+- **`npm start` (production) on a spare port, probed with curl:**
+  - `/api/health` → ok
+  - `/` and `/register` → 200 HTML
+  - `/admin/users` → 401 without credentials, 200 with admin/admin
+  - Alice's login → 200
+
+  Stopped afterwards.
+- **The retrospective's numbers were re-counted from the logs** before publishing. My first draft said "245+ tests" and "8 reviews with fixes"; the counts are 250 and 9. The 8 human overrules were counted from the "Decided by" column.
+- **Plan brought up to date:** status set to complete; the importance table and the backfill rule now match what was built (`sources` table, GDACS and CoinGecko ids).
+- **Folded into the README and deleted:** `process/readme-notes.md` (the real-SMTP design and the registration gaps).
+
 ## Manual testing round: admin UI fixes
 
 - **Trigger form alignment:** the Title, Details and Link labels sat inside `col-span-2` wrappers, so they stayed inline and their inputs sat lower than Category and Severity. Fixed by making each field label a flex column. Checked by screenshot in the pane.

@@ -4117,3 +4117,299 @@ No important findings, so I'm committing straight away. The deferred T14 finding
 > 🔧 `ReportFindings`
 
 > 🔧 `Bash`
+
+## 🤖 Assistant
+
+Now the M5 prompt export:
+
+> 🔧 `mcp__ccd_session_mgmt__export_transcript`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+The export is clean. Final check, then the commit:
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+I committed a saved copy of CoinGecko's response headers too; checking it has nothing sensitive:
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+CoinGecko (T15) is committed as `3072c9f`, which completes M5. Markets now has a real source, and the first-alert gap I'd found in GDACS is fixed. The saved CoinGecko response headers I committed contain no cookies or anything private.
+
+- **Market alerts:** a top-10 coin moving 5% or more in 24h, at most one alert per coin per UTC day. Stablecoins are included, as you chose. If CoinGecko rate-limits us, the error is logged and the next scheduled poll tries again.
+- **First-alert fix:** a new `sources` table records that a source has been polled, even when the poll returned nothing. Before, the first real GDACS or CoinGecko alert after deploy would have been stored without notifying anyone. A migration marks USGS, BBC and manual as already polled from their existing events; I watched it run on the dev database.
+- **Tests:** 245 pass. Mutation checks: all 5 caught for the first-alert fix. For CoinGecko, 7 of 8 caught; the one survivor is a change that can't alter behaviour.
+- **Live poll:** CoinGecko and GDACS both returned 0 events, since no top-10 coin moved 5% today.
+- **Review:** no important findings. Three minor issues are logged as known gaps:
+  - A move still at 5% or more just after midnight UTC alerts again, because the limit is one per calendar day.
+  - The Alerts page text hard-codes the default thresholds, so changing them by environment variable makes it wrong.
+  - Manual events also get a row in `sources`, which is harmless.
+- **Prompt export:** updated and scanned; it doesn't contain your email or any real webhook URL.
+
+The dev server is still running. Only T16 is left: the README, the retrospective, the final export and screenshots. The validation and decision logs already hold most of the material.
+
+Should I start T16?
+
+## 🧑 User
+
+before T16, let's do a quick check if there's a simple way to add real email sending
+
+## 🤖 Assistant
+
+Yes, and it's small. The email channel already sends over plain SMTP; only where the credentials come from is Ethereal-specific ([email/index.ts](server/src/services/channels/email/index.ts)). Sending real email is a matter of passing it a real SMTP server's details instead:
+
+- **Change:**
+  - If `SMTP_HOST` is set, build the transport from `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM`, with the same timeouts. Otherwise keep Ethereal.
+  - Real sends have no preview link, so the admin view shows none for them. Nodemailer already returns no preview link for non-Ethereal sends, so the pipeline needs no change.
+  - About 2 files plus tests, and `.env.example`. Roughly 30–45 minutes.
+- **Providers:** no new dependency is needed, since any SMTP relay works:
+  - **Gmail:** an app password, about 500 emails a day. Quickest for a demo, but mail comes "from" your Gmail address.
+  - **Resend, Brevo, Postmark, Mailgun:** free tiers with SMTP credentials. They need a verified sender address or domain, and the domain option means DNS setup.
+- **Risk to address:**
+  - With real sending, any signed-in user could make the server email any address. "Send to" is free text, nothing checks the user owns the address, and "Send test" has no rate limit. Both are already logged as known gaps; with Ethereal they were harmless.
+  - Simplest guard: in real-SMTP mode, only send to the user's own login email, or to a domain allow-list from env, and rate-limit test sends.
+  - Without a guard, it should at least be a clearly stated known gap.
+- **Secrets:** `SMTP_PASS` goes in the gitignored `server/.env` only, like the Slack webhook. Never in the repo or the logs.
+
+Recommendation: add the env-based real-SMTP mode now, with the "own address only" guard. Leave actually configuring a provider optional; for the live check you'd need a Gmail app password or a provider account.
+
+Should I add real SMTP sending with the "own address only" guard?
+
+## 🧑 User
+
+skip it but, keep this reasoning for the final app readme
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+I've skipped real email sending and saved the reasoning for the README.
+
+- **`process/readme-notes.md`** (new) has the full write-up: how to add it, provider options, why it was deferred, the guard it needs, and how to handle the secret. T16 will fold it into the README and delete the file.
+- **`process/decisions.md`** has D59, recording that you chose Ethereal only.
+
+Neither is committed yet; both will go in with T16. The dev server is still running.
+
+Should I start T16?
+
+## 🧑 User
+
+let's add a registration flow for the users, only ask for e-mail and password (with confirmation)
+
+> 🔧 `Bash`
+
+## 🤖 Assistant (question)
+
+**Users have a required display name (shown in the header, e.g. "Alice"), but the form only asks for email and password. What name should a registered user get?**
+
+- *Email local part (Recommended)*: jane.doe@x.com → "jane.doe". No extra field; the admin can rename them in the Users view.
+- *Full email address*: Name = the email itself. Unambiguous, but long in the header.
+
+**When someone registers an email that already has an account, what should the form say?**
+
+- *"Already registered" (Recommended)*: Clear 409 field error with a sign-in hint. It reveals that the address has an account; acceptable for this MVP and noted as a gap.
+- *Generic message*: Doesn't reveal whether an account exists, but the user isn't told what went wrong. Usually paired with email verification, which we don't have.
+
+**Is the registration plan above OK?**
+
+- *Yes, go ahead*: Implement as described with the answers above.
+- *Change something*: Tell me what to adjust.
+
+## 🧑 User (answer to question)
+
+Your questions have been answered: "Users have a required display name (shown in the header, e.g. "Alice"), but the form only asks for email and password. What name should a registered user get?"="Email local part (Recommended)", "When someone registers an email that already has an account, what should the form say?"=""Already registered" (Recommended)", "Is the registration plan above OK?"="Yes, go ahead". You can now continue with these answers in mind.
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Writing the shared credential rules and the endpoint:
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+250 pass. I'm stopping the dev server before the mutation checks, per the lesson from T14:
+
+> 🔧 `mcp__Claude_Browser__preview_stop`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+All 7 mutations are caught. Now the web side: a `register()` call in the auth context, the Register page, the route, and the links.
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+> 🔧 `Write` — /Users/frici/sonrisa-task-notifier/web/src/pages/Register.tsx
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `mcp__Claude_Browser__preview_start`
+
+## 🤖 Assistant
+
+Signing out of the pane first, then going through Login → Create one:
+
+> 🔧 `mcp__Claude_Browser__javascript_tool`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+First, mismatched passwords and a duplicate email:
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+The mismatch shows under Confirm password. Now fixing the confirmation, so the duplicate email is what's left:
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+The duplicate error shows under Email, even with different capitalisation. Saving that screenshot, then registering a new demo address:
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+Registered, signed in as "t17.demo", and landed on Services with the defaults. Saving that, then checking that `/register` redirects away when you're already signed in:
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+The redirect works. Now the review:
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+No important findings, so I'm logging and committing:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Registration is in and committed as `1a48b18`. Anyone can now create an account at `/register` with email, password and confirmation, and is signed in straight away. The login page links to it ("No account? Create one"), and back.
+
+- **Server:** the new endpoint uses the same email and password rules as the admin Users form, now shared in one file. Mismatched passwords, a weak password, a bad email or an email that already exists (any capitalisation) each get an error on the right field. The display name is the part of the email before the @.
+- **Checked:** 250 tests pass and all 7 mutation checks were caught; I stopped the dev server first this time.
+- **In the browser:** I tried a mismatch, a duplicate `Alice@Example.com`, and a new demo address, which landed on Services signed in as "t17.demo". Visiting `/register` while signed in sends you to Services. Two screenshots are saved.
+- **Review:** no important findings. Three small issues are logged for the README:
+  - Anyone can register any address, with no verification and no rate limit. That's harmless while email goes to Ethereal.
+  - bcrypt ignores the part of a password beyond 72 bytes.
+  - Register doesn't return you to the page you started from, as Login does.
+- **Records:** registration was a non-goal in the original plan, so I added it as T17 to `tasks.md`, noted it in the plan's changelog, and recorded D60.
+
+The same commit includes the real-SMTP reasoning you asked me to keep: D59 and `process/readme-notes.md`.
+
+The dev server is still running. A demo user, `t17.demo@example.com`, now exists in the dev database.
+
+Should I start T16 (README, retrospective, final export)?
+
+## 🧑 User
+
+Start T16
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Read` — /Users/frici/sonrisa-task-notifier/process/validation-log.md
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+> 🔧 `Write` — /Users/frici/sonrisa-task-notifier/README.md
+
+## 🤖 Assistant
+
+Checking the README's claims about the seed data against the code:
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+## 🤖 Assistant
+
+Now the retrospective. Every claim in it is drawn from the validation and decision logs:
+
+> 🔧 `Write` — /Users/frici/sonrisa-task-notifier/process/retrospective.md
+
+## 🤖 Assistant
+
+Fixing two counts in the tally, after re-counting from the logs: 250 tests, and 9 reviews that led to a fix.
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Next: correcting stale lines in `plan.md` (the backfill rule and the GDACS/CoinGecko ids changed during the build), and removing `readme-notes.md` now that its content is in the README.
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Reviewing the docs diff. First, checking that every relative link in the README and the retrospective resolves:
+
+> 🔧 `Bash`
+
+> 🔧 `ReportFindings`

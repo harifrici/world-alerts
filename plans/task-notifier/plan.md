@@ -1,6 +1,6 @@
 # World-event alert notifier — plan
 
-**Status:** Draft
+**Status:** Complete (T1–T17 done; see the README for the final state)
 **Date:** 2026-11-30
 **Owner:** frici
 
@@ -77,6 +77,7 @@ docs/task.md       assignment text
 - `alerts` (id, user_id, category `'news'|'markets'|'disasters'`, enabled; UNIQUE(user_id, category))
 - `events` (id, source, external_id, category, title, body, url, severity, occurred_at, created_at; UNIQUE(source, external_id))
 - `notifications` (id, alert_id, event_id, channel, status `'sent'|'failed'`, error, preview_url, sent_at; UNIQUE(alert_id, event_id, channel))
+- `sources` (name PRIMARY KEY, first_polled_at): added in T15 for the first-poll rule (D57)
 
 ### Interfaces
 
@@ -104,9 +105,9 @@ Each source adapter applies these rules. They are configurable through env, and 
 | Source | Category | Important when | external_id |
 |---|---|---|---|
 | USGS earthquakes (GeoJSON) | disasters | magnitude ≥ 5.0 | USGS event id |
-| GDACS (RSS) | disasters | alert level Orange or Red | GDACS event id + episode |
-| CoinGecko | markets | top-10 coin with absolute 24h change ≥ 5% | `coin:YYYY-MM-DD` (at most one per coin per day) |
-| News RSS | news | item appears in the BBC News top-stories feed (default `https://feeds.bbci.co.uk/news/rss.xml`; URL configurable) | guid or link |
+| GDACS (RSS) | disasters | alert level Orange or Red, current, not an earthquake (D54, D56) | event type + id + alert level (D55) |
+| CoinGecko | markets | top-10 coin with absolute 24h change ≥ 5% | `coin-YYYY-MM-DD` (at most one per coin per UTC day) |
+| News RSS | news | among the first 5 items of the BBC News top-stories feed (D49; default `https://feeds.bbci.co.uk/news/rss.xml`; URL configurable) | guid or link, without the `#N` suffix (D50) |
 | Manual | any | always | generated |
 
 The RSS rule is the weakest: "important" means "an editor put it in the top-stories feed". This is documented as a known limitation.
@@ -114,7 +115,7 @@ The RSS rule is the weakest: "important" means "an editor put it in the top-stor
 ### Pipeline rules
 
 - **Synchronous:** for each poll, insert new events, match them against enabled alerts, send to each of the user's enabled channels, and record the result.
-- **Backfill:** a source's first poll stores events without notifying anyone. "First poll" means the source has no rows in `events` yet; there is no extra table (D17). Known gap: if a source's first polls return nothing important, its first real event is stored silently. Manual events always notify.
+- **Backfill:** a source's first poll stores events without notifying anyone. "First poll" means the source has no row in the `sources` table yet (D57; originally inferred from `events`, D17, which silently swallowed the first real alert of sparse sources). Manual events always notify.
 - **Idempotency:** the UNIQUE constraints on events and notifications stop double-sends if a poll repeats.
 
 ### Auth
@@ -175,7 +176,7 @@ These are summarized here. The full context and who decided each one are in [pro
 ## Open questions
 
 - [x] RSS feed choice: BBC News (D18)
-- [x] `source_state` table: dropped for v1 (D17)
+- [x] `source_state` table: dropped for v1 (D17), then re-added as `sources` in T15 (D57)
 
 ## Changelog
 
@@ -184,3 +185,4 @@ These are summarized here. The full context and who decided each one are in [pro
 - 2026-11-30: dropped the `source_state` table; first poll is inferred from the events table (D17)
 - 2026-11-30: added a `sources` table after all (D57): inferring the first poll from `events` silently swallowed the first real alert of sparse sources (GDACS, CoinGecko)
 - 2026-11-30: added user self-registration (T17, D60) at the user's request; previously a non-goal
+- 2026-11-30: T16 wrap-up: status set to complete; the importance table and backfill rule updated to what was built
