@@ -6,6 +6,7 @@ import UsersPage from './admin/UsersPage';
 import ComingSoon from './components/ComingSoon';
 import { AuthProvider, RequireUser } from './lib/auth';
 import Login from './pages/Login';
+import ServicesPage from './user/ServicesPage';
 import UserLayout from './user/UserLayout';
 import './index.css';
 
@@ -38,7 +39,7 @@ createRoot(document.getElementById('root')!).render(
                   }
                 >
                   <Route index element={<Navigate to="services" replace />} />
-                  <Route path="services" element={<ComingSoon title="Services" task="T7" />} />
+                  <Route path="services" element={<ServicesPage />} />
                   <Route path="alerts" element={<ComingSoon title="Alerts" task="T8" />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Route>

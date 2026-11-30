@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router';
-import { api, ApiError } from './api';
+import { api, ApiError, bumpAuthGeneration, getAuthGeneration, onSessionExpired } from './api';
 
 export type User = { id: number; email: string; name: string; createdAt: string };
 
@@ -16,33 +16,35 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  // Bumped by login/logout. A /api/me response that started before either one is stale and must not
-  // overwrite the newer state (e.g. a slow initial 401 arriving just after a successful login).
-  const authEpoch = useRef(0);
+  // Any later 401 from /api/me… (expired or deleted session) signs the user out locally; RequireUser then
+  // redirects to /login and remembers the page. Stale 401s from before a login/logout are filtered in api().
+  useEffect(() => onSessionExpired(() => setUser(null)), []);
 
   useEffect(() => {
-    const startedAt = authEpoch.current;
+    // Login/logout bump the auth generation; a /api/me response that started before either is stale and
+    // must not overwrite the newer state (e.g. a slow initial 401 arriving just after a successful login).
+    const startedAt = getAuthGeneration();
     api<User>('/api/me')
       .then((u) => {
-        if (authEpoch.current === startedAt) setUser(u);
+        if (getAuthGeneration() === startedAt) setUser(u);
       })
       .catch((e) => {
         if (!(e instanceof ApiError && e.status === 401)) console.error(e);
-        if (authEpoch.current === startedAt) setUser(null);
+        if (getAuthGeneration() === startedAt) setUser(null);
       })
       .finally(() => setLoading(false));
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const u = await api<User>('/api/auth/login', { method: 'POST', body: { email, password } });
-    authEpoch.current++;
+    bumpAuthGeneration();
     setUser(u);
     setLoading(false);
   }, []);
 
   const logout = useCallback(async () => {
     await api('/api/auth/logout', { method: 'POST' });
-    authEpoch.current++;
+    bumpAuthGeneration();
     setUser(null);
   }, []);
 

@@ -25,6 +25,11 @@ export function registerErrorHandler(app: FastifyInstance) {
         issues: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
       });
     }
+    // Our own HttpErrors carry intentional, client-safe messages at any status (e.g. 502 "Delivery failed: …").
+    if (err instanceof HttpError) {
+      if (err.statusCode >= 500) req.log.warn({ err }, err.message);
+      return reply.code(err.statusCode).send({ error: err.message });
+    }
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) {
       return reply.code(status).send({ error: (err as Error).message });

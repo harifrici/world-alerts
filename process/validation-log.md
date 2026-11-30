@@ -157,3 +157,30 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
   - Bad cached Ethereal credentials are never replaced automatically (recovery: delete `server/data/ethereal.json`).
   - The user-editable `to` address has no verification (fine with Ethereal; must be addressed before real SMTP).
   - `DATA_DIR` doesn't follow `DATABASE_PATH`.
+
+## T7: user Services page (2026-11-30)
+
+- **Made the channel registry injectable** (`createChannelRegistry`, a `buildApp({ channels })` option). Test apps now default to an **empty** registry, so a test that forgets to inject a fake can't reach the real Ethereal account.
+- **A test exposed a real bug in the shared error handler (from T4).** It only passed 4xx statuses through, so a deliberate `HttpError(502, 'Delivery failed: …')` became a generic 500 "Internal server error" and the user never saw why the test send failed. Fixed: `HttpError` always keeps its status and message, because those messages are client-safe by construction; any other error at 5xx stays hidden. New `lib/http.test.ts` covers both, including a non-HttpError carrying `statusCode: 503` with a secret in its message (stays hidden).
+- **Mutation checks: 4 run, 1 survived and exposed a weak test.**
+  - Dropping the `userId` filter from `GET /api/me/channels` (a cross-user data leak) **passed all tests**. My isolation test had Bob save before Alice, so `rows.find()` happened to return Bob's own row. Added a test where only Alice has saved and Bob must still see his defaults (and nothing of Alice's). The mutant is now caught.
+  - These were caught on the first try: storing the raw config instead of the validated one (2 failures); accepting unregistered channels (2); the test send ignoring the saved config (2).
+- **Browser walkthrough as Alice (seeded test credentials, real keyboard input):**
+  - The card renders from the registry, with Save disabled until something changes.
+  - `alice@localhost` passes the browser's `type=email` check but the server rejects it: "Enter a valid email address" appears under the field, so the `config.to` path mapping works end to end.
+  - A valid address saves, and a reload shows it persisted.
+  - **Send test** sends a live Ethereal message (cached account). The preview shows `To: <Alice.Alerts@example.com>`, the saved address.
+  - Screenshot: `t7-services-test-sent.jpg`.
+- **Noticed, not fixed (cosmetic):** the test email's footer reuses the normal template ("you subscribed to News"), which is misleading for a test message. Also, the email `to` keeps its capitalisation; that's fine, since an address's local part can be case-sensitive.
+- The dev DB now has Alice's email channel pointed at `Alice.Alerts@example.com` (demo data only).
+- **Code review (AI, medium) of T7: no important bugs; 3 nits.**
+  - **Fixed (user's choice):** an expired session showed "Could not load your services." instead of going back to login.
+    - **Fix:** `api()` now emits a session-expired signal on a 401 from `/api/me…` only (admin Basic-auth and login 401s are excluded; regex checked against 6 paths). `AuthProvider` clears the user, so `RequireUser` redirects to `/login` and remembers the page.
+    - **Design check before writing:** the obvious version (clear the user on any `/api/me` 401) would have **reintroduced the T5 race**, where a slow pre-login 401 undoes a successful login. So the per-component epoch ref became a module-level auth generation in `api.ts`, bumped on login and logout. 401s from requests started before the latest bump are ignored, both by the listener and by the initial `/api/me` effect.
+    - **Browser-verified:**
+      - Signed in on `/services`, then killed the session behind the app's back (raw `fetch` to logout: cookie cleared, `/api/me` returns 401, the page still thinks it's signed in).
+      - Edited the field and clicked Save: redirected to `/login` with `state.from = /services`.
+      - Signed back in: back on `/services`, still signed in a second later (no stale-401 logout). The failed save correctly didn't persist.
+      - Restored Alice's demo address afterwards.
+    - **Not covered by automated tests:** the web workspace has no test runner yet. Verified manually only.
+  - **Left as documented gaps (before real SMTP):** test-send failures show raw transport errors to users, and test sends to the user-editable address aren't throttled.

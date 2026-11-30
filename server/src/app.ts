@@ -9,6 +9,8 @@ import type { Db } from './db/client.js';
 import { registerErrorHandler } from './lib/http.js';
 import { adminUserRoutes } from './routes/admin/users.js';
 import { authRoutes } from './routes/auth.js';
+import { meChannelRoutes } from './routes/me/channels.js';
+import { defaultChannels, type ChannelRegistry } from './services/channels/index.js';
 
 const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
 
@@ -16,6 +18,8 @@ export type AppOptions = {
   db: Db;
   admin: AdminCredentials;
   sessionSecret: string;
+  /** Notification channels; defaults to the real registry. Tests inject fakes. */
+  channels?: ChannelRegistry;
   serveWeb?: boolean;
 };
 
@@ -37,6 +41,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     async (me) => {
       me.addHook('onRequest', requireUser(opts.db));
       me.get('/', async (req) => req.user);
+      me.register(meChannelRoutes, { prefix: '/channels', db: opts.db, channels: opts.channels ?? defaultChannels });
     },
     { prefix: '/api/me' },
   );

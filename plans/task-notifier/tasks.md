@@ -69,13 +69,13 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
     - [x] Unit test with a mocked transport
     - [x] The config schema is validated
 
-- [ ] **T7 — User Services view** · M
+- [x] **T7 — User Services view** · M
   - Touches: `server/src/routes/channels.ts`, `web/src/pages/Services.tsx`
   - Depends on: T5, T6
   - Done when:
-    - [ ] A user can enable or disable email and Slack and edit their settings
-    - [ ] Invalid config is rejected with a field error
-    - [ ] The form is driven by the channel registry, so a new channel needs no page rewrite
+    - [x] A user can enable or disable email and Slack and edit their settings
+    - [x] Invalid config is rejected with a field error
+    - [x] The form is driven by the channel registry, so a new channel needs no page rewrite
 
 - [ ] **T8 — User Alerts view** · S · ∥ T7
   - Touches: `server/src/routes/alerts.ts`, `web/src/pages/Alerts.tsx`
