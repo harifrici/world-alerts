@@ -314,3 +314,10 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
   - `stripHtml` runs after entity decoding, so a literal `<…>` in a headline is cut.
   - Changing `RSS_FEED_URL` reuses the 'bbc-news' history, so the new feed's top stories are sent at once.
   - Unbounded response size (`res.text()`; same for USGS `res.json()`).
+
+## Manual testing round: admin UI fixes
+
+- **Trigger form alignment:** the Title, Details and Link labels sat inside `col-span-2` wrappers, so they stayed inline and their inputs sat lower than Category and Severity. Fixed by making each field label a flex column. Checked by screenshot in the pane.
+- **Admin logout (D52):** added a "Log out as admin" button that overwrites the cached Basic credentials. Checked in the pane: after a credentialed XHR the admin API returned 200; after the click it returned 401 and the page went to `/`. Safari is untested (known gap).
+- **Review:** one nit fixed (double spacing above field errors after the flex change). The Safari limitation is accepted as D52.
+- **Process slip:** a stray `cat > /tmp/x` waited on stdin and hung a command; caught by the timeout and re-run without it.

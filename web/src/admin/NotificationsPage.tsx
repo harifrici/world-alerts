@@ -158,10 +158,10 @@ function TriggerForm({ onTriggered }: { onTriggered: () => void }) {
 
   const input = 'w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
   const field = (name: keyof typeof emptyEvent, label: string, el: React.ReactNode) => (
-    <label className="text-xs text-slate-600">
+    <label className="flex flex-col gap-1 text-xs text-slate-600">
       {label}
       {el}
-      {issueFor(err, name) && <span className="mt-1 block text-rose-600">{issueFor(err, name)}</span>}
+      {issueFor(err, name) && <span className="text-rose-600">{issueFor(err, name)}</span>}
     </label>
   );
   const text = (name: keyof typeof emptyEvent, placeholder = '') => (
