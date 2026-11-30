@@ -48,15 +48,15 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
     - [x] The admin can create, list, edit and delete users, including setting a password
     - [x] Emails go through `normalizeEmail()` on create and update (D27)
 
-- [ ] **T5 — User login and session** · M · ∥ T4
+- [x] **T5 — User login and session** · M · ∥ T4
   - Touches: `server/src/routes/auth.ts`, `web/src/pages/Login.tsx`
   - Depends on: T3
   - Done when:
-    - [ ] A user can log in and out
-    - [ ] Protected user routes redirect to Login when there's no session
-    - [ ] Wrong credentials return 401
-    - [ ] Login looks up `normalizeEmail(input)`, so capitalisation doesn't matter (D27)
-    - [ ] Tests cover login
+    - [x] A user can log in and out
+    - [x] Protected user routes redirect to Login when there's no session
+    - [x] Wrong credentials return 401
+    - [x] Login looks up `normalizeEmail(input)`, so capitalisation doesn't matter (D27)
+    - [x] Tests cover login
 
 ## M2 – Email end to end
 

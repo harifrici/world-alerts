@@ -1,17 +1,21 @@
 import Fastify, { type FastifyInstance } from 'fastify';
+import fastifyCookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { adminAuthHook, registerAdminAuth, type AdminCredentials } from './auth/admin.js';
+import { requireUser } from './auth/session.js';
 import type { Db } from './db/client.js';
 import { registerErrorHandler } from './lib/http.js';
 import { adminUserRoutes } from './routes/admin/users.js';
+import { authRoutes } from './routes/auth.js';
 
 const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
 
 export type AppOptions = {
   db: Db;
   admin: AdminCredentials;
+  sessionSecret: string;
   serveWeb?: boolean;
 };
 
@@ -22,9 +26,20 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   registerErrorHandler(app);
   app.addHook('onClose', async () => opts.db.$client.close());
 
+  app.register(fastifyCookie, { secret: opts.sessionSecret });
   registerAdminAuth(app, { credentials: opts.admin, guardPages: serveWeb });
 
   app.get('/api/health', async () => ({ ok: true }));
+  app.register(authRoutes, { prefix: '/api/auth', db: opts.db });
+
+  // Signed-in user's API. Like /api/admin, guarded by route scope, never by URL matching.
+  app.register(
+    async (me) => {
+      me.addHook('onRequest', requireUser(opts.db));
+      me.get('/', async (req) => req.user);
+    },
+    { prefix: '/api/me' },
+  );
 
   // Every admin API route lives in this encapsulated scope, so its auth hook covers whatever route the
   // router matches here, including percent-encoded spellings like /api/%61dmin/users.

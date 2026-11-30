@@ -85,3 +85,38 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
   - **Regression tests:** 7 encoded API paths (GET/POST/PATCH/DELETE, encoding in different segments), each asserting 401 and that the DB is unchanged; a table for `isAdminPage`, including double-encoded and malformed escapes; and a production-mode page test that runs when `web/dist` exists.
   - **Mutation check:** putting the old raw-URL guard back fails 6 of the 7 bypass tests. The 7th (`/api/admin/%75sers`) is also caught by the old prefix check, as expected. Tests 51/51.
   - **Not fixed, by user decision:** two minor findings from the same review: the stale edit draft in UsersPage, and CSRF hardening for the admin API.
+
+## T5: user login and session (2026-11-30)
+
+- **Session library chosen by dependency inspection.** `@fastify/secure-session` was rejected because it pulls in `sodium-native` (native binaries, our recurring problem). `@fastify/session` was rejected because it needs a session store. Chose `@fastify/cookie` signed cookies (pure JS).
+- **npm bug, fourth time, and the root cause found.** After `npm i @fastify/cookie`, a clean `npm ci` still had no esbuild binary: the incremental install had written the broken state into `package-lock.json` itself. Only deleting the lockfile and reinstalling fixes it. Confirmed by checking that `node_modules/@esbuild/darwin-x64` exists in the regenerated lockfile. **Rule now:** after any dependency change, regenerate the lockfile from scratch.
+- **Caught my own bad code while writing it.** The first draft of the login handler had a garbled `setSession(...)` call using `arguments` inside an arrow function. Spotted on re-read and fixed before running anything.
+- **Applied T4's lesson:** `/api/me` is guarded by an encapsulated route scope, not URL matching. Tests include encoded-path probes (`/api/%6De`, `/%61pi/me`).
+- **Tests passed 66/66 on the first run, so 4 mutations were checked; all were caught:**
+  1. Ignoring the cookie signature: 2 failures (tampered id, unsigned value).
+  2. Removing the TTL check: the expiry test failed.
+  3. Trusting the cookie without reloading the user: 2 failures (including deleted user).
+  4. Skipping bcrypt for unknown emails: the enumeration test failed.
+- **Browser walkthrough (dev):**
+  - `/alerts` while signed out redirects to `/login`.
+  - Wrong password shows "Invalid email or password".
+  - `Alice@Example.com` / seeded test password signs in and returns to `/alerts`.
+  - The `sid` cookie isn't visible to JS (httpOnly).
+  - Navigating to `/services` afterwards stays signed in.
+  - Log out lands on `/login`, `/api/me` returns 401, and `/services` redirects again.
+  - Screenshots: `t5-signed-in.jpg`, `t5-login-error.jpg`.
+- **Tool artifact, not an app bug:** one screenshot after the wrong-password attempt showed empty fields and no error, while the page text did contain the error. Re-checked with real typing (click, type, Enter): the banner renders. The cause was programmatic form filling in the browser tool.
+- **Known gaps (documented, accepted):** no login rate limiting; changing a password doesn't revoke existing sessions (stateless cookie); the cookie isn't `Secure` (plain-http localhost).
+- **Code review by a separate AI review agent (read-only, allowed to run throwaway probe tests).** It found no important bugs. It confirmed by probes:
+  - Encoded paths can't reach `/api/me` without a session; logout clears the cookie with matching attributes; login CSRF is blocked (text/plain gets 400, form-urlencoded gets 415).
+  - No user enumeration through message or timing; the "return to" path can't be used as an open redirect.
+  - It reported 6 nits plus a test gap. Before relaying them, I checked that it had deleted its probe file and left nothing behind.
+- **Fixed 3 nits plus the test gap (user's choice); left the rest, as documented gaps:**
+  - **Empty secret (confirmed by the agent):** `SESSION_SECRET=` passed through `??` and signed cookies with an empty key. Now `||`, plus a hard exit when the secret is under 32 characters. Re-verified by running the server: empty falls back to the dev secret with a warning; `short` exits with code 1; a 32-character secret is used with no warning. My first attempt at this check silently didn't run, because `timeout` doesn't exist on macOS; caught and redone with a background process and curl.
+  - **Stale `/api/me` race:** a slow initial `/api/me` 401 could overwrite a successful login. Now an epoch ref discards `/api/me` results that started before a login or logout. **Verified only by code reading and typecheck**; the race was not reproduced in the browser.
+  - **Admin catch-all:** unknown `/admin/*` paths fell through to the user app. Added an admin `*` route with an *absolute* target, because a relative `"users"` inside a splat route would resolve under the splat and could loop. Browser-checked: `/admin/does-not-exist` and `/admin/a/b/c` go to `/admin/users`; `/nope` goes to `/login`.
+  - **Test gap:** added clock-skew tests (30s behind: OK; 5 min behind: 401) and signed-but-malformed cookie values.
+    - The first version of the new test called `app.signCookie` before the plugins had loaded. Fixed with `await app.ready()`.
+    - **Mutation check exposed a weak test:** loosening the cookie regex to `/^(-?\d+)\.(\d+)/` still passed. Every malformed value I had chosen was also rejected by later checks (expired timestamp, nonexistent user). Added `${id}.${now}.junk`, which only the anchored regex rejects. The mutant is now caught.
+    - Removing the skew check is caught too. Tests 68/68.
+  - **Not fixed (user's choice):** logout CSRF via a text/plain form (nuisance only), unhandled logout failure in the UI, and the "return to" path dropping the query string and `#` fragment.

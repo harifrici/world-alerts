@@ -1,22 +1,51 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
-import App from './App';
-import AdminLayout, { ComingSoon } from './admin/AdminLayout';
+import AdminLayout from './admin/AdminLayout';
 import UsersPage from './admin/UsersPage';
+import ComingSoon from './components/ComingSoon';
+import { AuthProvider, RequireUser } from './lib/auth';
+import Login from './pages/Login';
+import UserLayout from './user/UserLayout';
 import './index.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<App />} />
+        {/* Admin area: HTTP Basic auth, separate from user sessions (D12). */}
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<Navigate to="users" replace />} />
           <Route path="users" element={<UsersPage />} />
           <Route path="alerts" element={<ComingSoon title="Alerts" task="T10" />} />
           <Route path="notifications" element={<ComingSoon title="Notifications" task="T10" />} />
+          {/* Absolute target: a relative "users" inside a splat route would resolve under the splat and loop. */}
+          <Route path="*" element={<Navigate to="/admin/users" replace />} />
         </Route>
+
+        {/* User app: cookie session. */}
+        <Route
+          path="/*"
+          element={
+            <AuthProvider>
+              <Routes>
+                <Route path="login" element={<Login />} />
+                <Route
+                  element={
+                    <RequireUser>
+                      <UserLayout />
+                    </RequireUser>
+                  }
+                >
+                  <Route index element={<Navigate to="services" replace />} />
+                  <Route path="services" element={<ComingSoon title="Services" task="T7" />} />
+                  <Route path="alerts" element={<ComingSoon title="Alerts" task="T8" />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Route>
+              </Routes>
+            </AuthProvider>
+          }
+        />
       </Routes>
     </BrowserRouter>
   </StrictMode>,

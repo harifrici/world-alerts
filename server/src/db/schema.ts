@@ -35,6 +35,10 @@ export const users = sqliteTable(
   (t) => [uniqueIndex('users_email_lower_uq').on(sql`lower(${t.email})`)],
 );
 
+/** Columns safe to send to clients. password_hash must never leave the server. */
+export const publicUserColumns = { id: users.id, email: users.email, name: users.name, createdAt: users.createdAt };
+export type PublicUser = { id: number; email: string; name: string; createdAt: Date };
+
 export const userChannels = sqliteTable(
   'user_channels',
   {

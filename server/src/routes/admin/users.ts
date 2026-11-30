@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
-import { normalizeEmail, users } from '../../db/schema.js';
+import { normalizeEmail, publicUserColumns as publicColumns, users } from '../../db/schema.js';
 import { HttpError, isUniqueViolation } from '../../lib/http.js';
 
 const email = z.string().trim().pipe(z.email()).transform(normalizeEmail);
@@ -15,9 +15,6 @@ const updateBody = z
   .object({ email: email.optional(), name: name.optional(), password: z.union([z.literal(''), password]).optional() })
   .strict();
 const idParams = z.object({ id: z.coerce.number().int().positive() });
-
-// Explicit column list: password_hash must never leave the server.
-const publicColumns = { id: users.id, email: users.email, name: users.name, createdAt: users.createdAt };
 
 const hash = (pw: string) => bcrypt.hash(pw, 10);
 

@@ -9,6 +9,6 @@ export const adminAuthHeader = (user = ADMIN.user, pass = ADMIN.pass) =>
 export function makeTestApp(opts: { serveWeb?: boolean } = {}) {
   const db = openDb(':memory:');
   runMigrations(db);
-  const app = buildApp({ db, admin: ADMIN, serveWeb: opts.serveWeb });
+  const app = buildApp({ db, admin: ADMIN, sessionSecret: 'test-session-secret', serveWeb: opts.serveWeb });
   return { app, db };
 }
