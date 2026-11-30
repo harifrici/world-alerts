@@ -1,7 +1,5 @@
-import type { Category } from '../../../db/schema.js';
+import { CATEGORY_INFO } from '../../../domain/categories.js';
 import type { NotifiableEvent } from '../types.js';
-
-const CATEGORY_LABEL: Record<Category, string> = { news: 'News', markets: 'Markets', disasters: 'Disasters' };
 
 export const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -13,7 +11,7 @@ export const safeHttpUrl = (url?: string | null) => (url && /^https?:\/\//i.test
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 export function formatEmail(e: NotifiableEvent): { subject: string; text: string; html: string } {
-  const category = CATEGORY_LABEL[e.category];
+  const category = CATEGORY_INFO[e.category].label;
   const title = oneLine(e.title);
   const url = safeHttpUrl(e.url);
   // Feed dates are untrusted: `new Date('garbage')` is an Invalid Date, and toISOString() would throw.

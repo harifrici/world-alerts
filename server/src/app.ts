@@ -9,6 +9,7 @@ import type { Db } from './db/client.js';
 import { registerErrorHandler } from './lib/http.js';
 import { adminUserRoutes } from './routes/admin/users.js';
 import { authRoutes } from './routes/auth.js';
+import { meAlertRoutes } from './routes/me/alerts.js';
 import { meChannelRoutes } from './routes/me/channels.js';
 import { defaultChannels, type ChannelRegistry } from './services/channels/index.js';
 
@@ -42,6 +43,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
       me.addHook('onRequest', requireUser(opts.db));
       me.get('/', async (req) => req.user);
       me.register(meChannelRoutes, { prefix: '/channels', db: opts.db, channels: opts.channels ?? defaultChannels });
+      me.register(meAlertRoutes, { prefix: '/alerts', db: opts.db });
     },
     { prefix: '/api/me' },
   );

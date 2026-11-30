@@ -184,3 +184,24 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
       - Restored Alice's demo address afterwards.
     - **Not covered by automated tests:** the web workspace has no test runner yet. Verified manually only.
   - **Left as documented gaps (before real SMTP):** test-send failures show raw transport errors to users, and test sends to the user-editable address aren't throttled.
+
+## T8: user Alerts page (2026-11-30)
+
+- **Shared category metadata** (`src/domain/categories.ts`) puts the D14 importance rules in front of users as descriptions. The email formatter now uses the same labels (no second copy).
+- **Applied T7's lesson up front:** the cross-user leak test (only Alice subscribes; Bob must see all off) was written before any mutation run.
+- **Mutation checks: 4 run, all caught on the first run:**
+  1. GET not scoped to the user.
+  2. Unsubscribe deletes the row, which would cascade-delete notification history (D23). The test seeds a notification and asserts it survives an off/on cycle with the same alert id.
+  3. PUT writes to a fixed user id.
+  4. GET treats any row as enabled.
+- **Browser walkthrough as Alice:**
+  - The seeded state renders (News and Disasters on).
+  - Markets on, then reload: it persisted.
+  - **Failure path:** patched `window.fetch` in the page to return 500 for PUT, then clicked Markets off. The switch reverted to on and "Could not save that change" appeared. With the real fetch restored, Markets off saved and the server agrees.
+  - **Warning banner:** disabled Alice's email service through the API and reloaded. "You won't receive anything until you enable a delivery service. Go to Services" appears, linking to `/services`. Re-enabled afterwards (demo state restored).
+  - Screenshots: `t8-alerts.jpg`, `t8-alerts-no-service-warning.jpg`.
+- **Not covered by automated tests:** the web workspace has no test runner yet. The UI behaviour above was verified manually.
+- **Code review (AI, medium) of T8: no important bugs; 3 nits, logged and not fixed:**
+  - `formatEmail` now throws on a category missing from `CATEGORY_INFO` (it used to render "undefined"). Can happen if a category is later removed while rows remain (no CHECK, D25).
+  - Alerts page: a single `pending` slot lets fast toggles on two switches race, so the UI can disagree with the server.
+  - Category descriptions name CoinGecko and GDACS, which may be cut (D16). Revisit the text if M5 is cut.

@@ -77,11 +77,11 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
     - [x] Invalid config is rejected with a field error
     - [x] The form is driven by the channel registry, so a new channel needs no page rewrite
 
-- [ ] **T8 — User Alerts view** · S · ∥ T7
+- [x] **T8 — User Alerts view** · S · ∥ T7
   - Touches: `server/src/routes/alerts.ts`, `web/src/pages/Alerts.tsx`
   - Depends on: T5
   - Done when:
-    - [ ] Category toggles (News, Markets, Disasters) persist to `alerts`
+    - [x] Category toggles (News, Markets, Disasters) persist to `alerts`
 
 - [ ] **T9 — Source interface, manual source and synchronous pipeline** · M
   - Touches: `server/src/services/sources/*`, `server/src/pipeline/*`
