@@ -343,6 +343,37 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
   - **Nit accepted (known gap):** the Services page shows the saved webhook URL in full to its owner. Masking it is a next step.
 - **Tests:** 212/212; typecheck clean.
 
+## T14: GDACS disaster source (2026-11-30)
+
+- **Real data first:** fetched `gdacs.org/xml/rss.xml` (HTTP 200, 548 KB, 179 items) into `process/scratch/` before designing.
+  - The feed held only Green alerts, plus one Orange drought that has ended (`iscurrent=false`).
+  - That raised three questions the user decided: skip GDACS quakes (D54), alert per level (D55), current events only (D56).
+- **The real data also changed two details:**
+  - The drought's `fromdate` is 2022, so the event time is the alert's `pubDate` instead (D55). This deviates from the approved plan, which said "event start"; I flagged it to the user.
+  - All 15 floods carry a placeholder severity (`value="0"`, "Magnitude 0"), now dropped.
+- **Probed `fast-xml-parser` on the real feed first:** namespaced tags stay `gdacs:*`, `guid` and `severity` parse as objects, and the BOM is fine.
+- **Fixtures:**
+  - **Real:** trimmed, one item per type/level/current combination.
+  - **Edited copy:** a header comment says what changed. The flood is set to Orange/current and a quake to Red/current.
+  - Expected values were read with Python ElementTree, independently of the code under test.
+- **Caught my own slip:** my first `tidy` regex would have turned "Aruba, , Brazil" into "Aruba , Brazil". Checked on the real string, fixed, and tested.
+- **Mutation checks: 9, all caught.**
+  1. Green included.
+  2. EQ not skipped.
+  3. Ended events included.
+  4. Id without level.
+  5. `fromdate` before `pubDate`.
+  6. Placeholder severity kept.
+  7. https upgrade on any host. My first sed for this was a no-op, widening `http` to `https?`; it "survived" and was re-run correctly.
+  8. No `isArray`.
+  9. No date check.
+- **Process slip:** I ran the mutation checks while the dev server was watching the files. It reloaded each mutated version and polled the real feed. The "ended events included" mutation stored the ended drought in the dev DB as GDACS's first poll (backfilled, 0 sent). I deleted that row and a clean real poll followed. From now on I stop the dev server before mutation runs.
+- **Live check:** the real feed gives `received 0`, as expected for today; no screenshot, since there is nothing to show. The notify path is covered by the edited fixture through the real pipeline (first poll silent, Orange alerts, Red alerts again, re-poll and downgrade silent).
+- **Code review (AI, medium):**
+  - **Important, not fixed (user: "commit as is"; known gap):** the first real GDACS alert after deploy will be stored silently. The first-poll rule is "no stored events for this source", and GDACS usually yields none. Proposed fix, kept for later: a `sources` table marked on every poll.
+  - **Nits, logged:** no response-size cap (same as RSS); `episodealertlevel` is ignored (it equalled `alertlevel` in all 179 items).
+- **Tests:** 226/226; typecheck clean.
+
 ## Manual testing round: admin UI fixes
 
 - **Trigger form alignment:** the Title, Details and Link labels sat inside `col-span-2` wrappers, so they stayed inline and their inputs sat lower than Category and Severity. Fixed by making each field label a flex column. Checked by screenshot in the pane.

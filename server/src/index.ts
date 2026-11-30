@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { openDb, runMigrations } from './db/client.js';
 import { startScheduler, type Scheduler } from './services/scheduler.js';
+import { createGdacsSource } from './services/sources/gdacs/index.js';
 import { BBC_NEWS_FEED_URL, createRssSource } from './services/sources/rss/index.js';
 import { createUsgsSource } from './services/sources/usgs/index.js';
 
@@ -77,6 +78,7 @@ app
           intervalMs: envNumber('RSS_POLL_MS', 10 * 60_000),
           log,
         }),
+        createGdacsSource({ intervalMs: envNumber('GDACS_POLL_MS', 15 * 60_000), log }),
       ],
     });
   })

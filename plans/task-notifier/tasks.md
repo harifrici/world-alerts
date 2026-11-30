@@ -131,12 +131,12 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
 
 ## M5 – Extra sources (cut first if behind)
 
-- [ ] **T14 — GDACS source** · S · ∥ T15
+- [x] **T14 — GDACS source** · S · ∥ T15
   - Touches: `server/src/services/sources/gdacs/*`
   - Depends on: T11
   - Done when:
-    - [ ] Only Orange and Red alerts are ingested
-    - [ ] Tests run against a real fixture
+    - [x] Only Orange and Red alerts are ingested
+    - [x] Tests run against a real fixture
 
 - [ ] **T15 — CoinGecko source** · S · ∥ T14
   - Touches: `server/src/services/sources/coingecko/*`
