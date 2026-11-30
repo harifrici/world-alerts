@@ -9,6 +9,8 @@ import * as schema from './schema.js';
 // drizzle() returns the DB plus $client (the raw better-sqlite3 handle); the base type alone lacks $client.
 export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
 
+/** server/data/: local runtime state (SQLite DB, cached Ethereal credentials). Gitignored. */
+export const DATA_DIR = fileURLToPath(new URL('../../data/', import.meta.url));
 export const DEFAULT_DB_PATH = fileURLToPath(new URL('../../data/app.db', import.meta.url));
 const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle', import.meta.url));
 

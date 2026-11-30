@@ -10,3 +10,4 @@ coverage/
 .claude/launch.json
 *.db-wal
 *.db-shm
+server/data/

@@ -60,14 +60,14 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
 
 ## M2 – Email end to end
 
-- [ ] **T6 — Channel interface, registry and email adapter (Ethereal)** · M
+- [x] **T6 — Channel interface, registry and email adapter (Ethereal)** · M
   - Touches: `server/src/services/channels/*`
   - Depends on: T3
   - Done when:
-    - [ ] The `Channel` interface and registry exist
-    - [ ] The email adapter sends through Ethereal and returns the preview URL
-    - [ ] Unit test with a mocked transport
-    - [ ] The config schema is validated
+    - [x] The `Channel` interface and registry exist
+    - [x] The email adapter sends through Ethereal and returns the preview URL
+    - [x] Unit test with a mocked transport
+    - [x] The config schema is validated
 
 - [ ] **T7 — User Services view** · M
   - Touches: `server/src/routes/channels.ts`, `web/src/pages/Services.tsx`

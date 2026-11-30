@@ -120,3 +120,40 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
     - **Mutation check exposed a weak test:** loosening the cookie regex to `/^(-?\d+)\.(\d+)/` still passed. Every malformed value I had chosen was also rejected by later checks (expired timestamp, nonexistent user). Added `${id}.${now}.junk`, which only the anchored regex rejects. The mutant is now caught.
     - Removing the skew check is caught too. Tests 68/68.
   - **Not fixed (user's choice):** logout CSRF via a text/plain form (nuisance only), unhandled logout failure in the UI, and the "return to" path dropping the query string and `#` fragment.
+
+## T6: channel interface, registry and email channel (2026-11-30)
+
+- **Checked the library instead of relying on memory.**
+  - Nodemailer is now v10 (Node ≥ 20) and ships its own types. `@types/nodemailer` v8 is outdated for it and wasn't used.
+  - Confirmed from its `.d.ts` that `createTestAccount`, `getTestMessageUrl` and `jsonTransport` still exist with the expected signatures.
+  - The channel depends on a small `MailSender` type of our own rather than Nodemailer's overloaded transport types.
+- **Lockfile regenerated from scratch after adding the dependency (D34).** Confirmed the esbuild and rolldown binaries are present.
+- **Security checks in the formatter.** Feed content is untrusted:
+  - all HTML is escaped
+  - only `http(s)` links are rendered, so `javascript:` and `data:` links are dropped
+  - the subject is collapsed to one line, so a `\r\nBcc:` in a title can't inject headers
+- **Tests:** 91/91 passed on the first run, so 5 mutations were checked; all were caught:
+  1. Escaping disabled.
+  2. Any URL scheme allowed.
+  3. Subject not collapsed to one line.
+  4. Memoization removed (concurrent first sends would create several Ethereal accounts).
+  5. A failed account creation cached forever, with no retry.
+- **Cleaned up a test I wrote:** the `from` assertion built the expected address with a chain of `.replace()` calls. Replaced it with the literal value.
+- **Live run (user approved creating a throwaway Ethereal account through api.nodemailer.com).**
+  - `npm run email:sample` (1st run): created an inbox, cached it in `server/data/ethereal.json` (mode 0600, gitignored) and printed a preview URL.
+  - 2nd run: reused the cached account; no new account was created.
+  - The password wasn't printed; only the inbox user and the cache file path were logged.
+- **Checked the preview link in the browser.** Subject, From and To are correct. The literal `<b>…</b>` from the sample body shows as text, so escaping works end to end. "Read more" link and footer present. Screenshot: `t6-ethereal-email-preview.jpg`.
+- **New fact for T9/T10:** Ethereal shows "public message view: anyone with this URL can see the message". Preview URLs work like capability links. They're fine for demo data but must only be shown to admins and the recipient, never in public places.
+- **Code review (AI, medium) of T6: no important bugs; 6 nits. Two were confirmed with throwaway probes:**
+  - an Invalid Date makes `formatEmail` throw `RangeError`
+  - `writeFile({mode: 0o600})` leaves an overwritten 0644 cache file at 0644
+- **Fixed 3 (user's choice), each with a test and a mutation check (each mutation caught):**
+  - **SMTP timeouts** (10 s connect and greeting, 15 s socket) instead of Nodemailer's 2 min / 30 s / 10 min defaults, which could stall the synchronous pipeline.
+  - **Invalid `occurredAt`** renders as "time unknown" instead of throwing.
+  - **`chmod 0600`** after writing the credentials cache.
+- **Live re-send** with the new transport options worked, reusing the cached account; the cache file is `-rw-------`.
+- **Left as documented gaps:**
+  - Bad cached Ethereal credentials are never replaced automatically (recovery: delete `server/data/ethereal.json`).
+  - The user-editable `to` address has no verification (fine with Ethereal; must be addressed before real SMTP).
+  - `DATA_DIR` doesn't follow `DATABASE_PATH`.
