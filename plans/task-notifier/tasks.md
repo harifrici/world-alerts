@@ -146,6 +146,16 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
     - [x] A 429 response is handled without crashing
     - [x] Tests run against a real fixture
 
+## Additions after the original plan
+
+- [x] **T17 — User self-registration** · S (requested by the user after M5)
+  - Touches: `server/src/routes/auth.ts`, `server/src/domain/credentials.ts`, `web/src/pages/Register.tsx`, `web/src/pages/Login.tsx`, `web/src/lib/auth.tsx`
+  - Depends on: T5
+  - Done when:
+    - [x] A user registers with email, password and confirmation, and is signed in straight away
+    - [x] Mismatch, weak password, bad email and duplicate email (any capitalisation) are rejected with field errors
+    - [x] Email and password rules are shared with the admin Users form
+
 ## M6 – Wrap-up
 
 - [ ] **T16 — README, retrospective and final export** · M

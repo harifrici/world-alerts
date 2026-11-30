@@ -8,7 +8,7 @@
 
 See [original-plan.md](original-plan.md) for the brief and the user's own plan, both verbatim. In short:
 - A local MVP web app.
-- An admin creates users; there is no registration.
+- An admin creates users. Self-registration (email + password) was added later as T17.
 - Notification channels live in `services/email` and `services/slack`. Email comes first. Event sources follow the same pattern.
 - The data model is Users, Alerts and Notifications.
 - `/admin` runs on the same server behind simple auth (admin/admin), with Users, Alerts and Notifications views.
@@ -28,7 +28,7 @@ This is a take-home assignment ([docs/task.md](../../docs/task.md)). The input i
 
 ## Non-goals (this iteration)
 
-- Self-registration, password reset, multiple admins
+- Password reset, email verification, multiple admins (self-registration was added as T17)
 - Real SMTP. Email goes to Ethereal test inboxes only, and real SMTP comes later behind the same interface.
 - A queue, retries or backoff. Sending is synchronous for now.
 - Choosing channels per alert, keyword or severity filters chosen by users
@@ -182,3 +182,5 @@ These are summarized here. The full context and who decided each one are in [pro
 - 2026-11-30: initial draft, from the user's original plan, refinement rounds and validation against the task doc
 - 2026-11-30: chose BBC News as the default RSS feed (D18)
 - 2026-11-30: dropped the `source_state` table; first poll is inferred from the events table (D17)
+- 2026-11-30: added a `sources` table after all (D57): inferring the first poll from `events` silently swallowed the first real alert of sparse sources (GDACS, CoinGecko)
+- 2026-11-30: added user self-registration (T17, D60) at the user's request; previously a non-goal

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 
@@ -56,7 +56,12 @@ export default function Login() {
         <button className="w-full rounded-md bg-slate-900 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50" disabled={busy}>
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
-        <p className="text-xs text-slate-400">No account? Ask an admin to create one.</p>
+        <p className="text-center text-sm text-slate-500">
+          No account?{' '}
+          <Link to="/register" className="font-medium text-slate-900 underline">
+            Create one
+          </Link>
+        </p>
       </form>
     </main>
   );

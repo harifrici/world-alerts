@@ -8,6 +8,7 @@ type AuthState = {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  register: (email: string, password: string, confirmPassword: string) => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -42,13 +43,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }, []);
 
+  // Registration signs the user in (the server sets the session cookie), so it updates state exactly like login.
+  const register = useCallback(async (email: string, password: string, confirmPassword: string) => {
+    const u = await api<User>('/api/auth/register', { method: 'POST', body: { email, password, confirmPassword } });
+    bumpAuthGeneration();
+    setUser(u);
+    setLoading(false);
+  }, []);
+
   const logout = useCallback(async () => {
     await api('/api/auth/logout', { method: 'POST' });
     bumpAuthGeneration();
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, login, register, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthState {

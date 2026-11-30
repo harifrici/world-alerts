@@ -3,12 +3,13 @@ import { eq } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
-import { normalizeEmail, publicUserColumns as publicColumns, users } from '../../db/schema.js';
+import { publicUserColumns as publicColumns, users } from '../../db/schema.js';
+import { emailField, passwordField } from '../../domain/credentials.js';
 import { HttpError, isUniqueViolation } from '../../lib/http.js';
 
-const email = z.string().trim().pipe(z.email()).transform(normalizeEmail);
+const email = emailField;
 const name = z.string().trim().min(1, 'Name is required');
-const password = z.string().min(8, 'Password must be at least 8 characters');
+const password = passwordField;
 
 const createBody = z.object({ email, name, password });
 const updateBody = z

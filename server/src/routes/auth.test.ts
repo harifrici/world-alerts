@@ -147,3 +147,59 @@ describe('POST /api/auth/logout', () => {
     expect(c?.expires?.getTime()).toBeLessThan(Date.now());
   });
 });
+
+describe('POST /api/auth/register (T17)', () => {
+  const register = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/auth/register', payload });
+  const valid = { email: '  Jane.Doe@Example.COM ', password: 'longenough1', confirmPassword: 'longenough1' };
+  const issues = (res: Awaited<ReturnType<typeof register>>) => res.json().issues as { path: string; message: string }[];
+
+  it('creates the user (normalized email, name from the local part) and signs them in', async () => {
+    const res = await register(valid);
+    expect(res.statusCode).toBe(201);
+    const body = res.json();
+    expect(body).toMatchObject({ email: 'jane.doe@example.com', name: 'jane.doe' });
+    expect(res.body).not.toMatch(/password|\$2[aby]\$/i);
+
+    const sid = sessionCookie(res);
+    expect(sid).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/' });
+    expect((await me(sid!.value)).json()).toMatchObject({ id: body.id, email: 'jane.doe@example.com' });
+
+    const row = db.select().from(users).where(eq(users.id, body.id)).get()!;
+    expect(await bcrypt.compare('longenough1', row.passwordHash)).toBe(true);
+    expect((await login('JANE.DOE@example.com', 'longenough1')).statusCode).toBe(200);
+  });
+
+  it("400 on the confirm field when the passwords don't match; nothing is stored", async () => {
+    const res = await register({ ...valid, confirmPassword: 'longenough2' });
+    expect(res.statusCode).toBe(400);
+    expect(issues(res)).toEqual([{ path: 'confirmPassword', message: "Passwords don't match" }]);
+    expect(db.select().from(users).all()).toHaveLength(1);
+    expect(sessionCookie(res)).toBeUndefined();
+  });
+
+  it('400 with field issues for a bad email and a short password', async () => {
+    const res = await register({ email: 'nope', password: 'short', confirmPassword: 'short' });
+    expect(res.statusCode).toBe(400);
+    expect(issues(res)).toEqual([
+      { path: 'email', message: 'Enter a valid email address' },
+      { path: 'password', message: 'Password must be at least 8 characters' },
+    ]);
+  });
+
+  it('409 for an existing email, whatever the capitalisation; the existing account is untouched', async () => {
+    const before = db.select().from(users).where(eq(users.id, aliceId)).get();
+    const res = await register({ ...valid, email: 'ALICE@example.com' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('An account with this email already exists. Sign in instead.');
+    expect(sessionCookie(res)).toBeUndefined();
+    expect(db.select().from(users).where(eq(users.id, aliceId)).get()).toEqual(before);
+  });
+
+  it('rejects extra fields (no setting a name or id through registration) and a missing confirmation', async () => {
+    expect((await register({ ...valid, name: 'Admin' })).statusCode).toBe(400);
+    expect((await register({ ...valid, id: 1 })).statusCode).toBe(400);
+    const { confirmPassword: _, ...noConfirm } = valid;
+    expect((await register(noConfirm)).statusCode).toBe(400);
+    expect(db.select().from(users).all()).toHaveLength(1);
+  });
+});

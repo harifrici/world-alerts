@@ -407,6 +407,31 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
 - **The T14 important finding** (first real GDACS alert swallowed) is now fixed by D57.
 - **Tests:** 245/245; typecheck clean.
 
+## T17: user self-registration (2026-11-30)
+
+- **Scope:** this was a non-goal in the original plan, so I proposed it as an addition (T17), touching about 6 files, and got approval first.
+  - The user chose: name = email local part, and a plain "already registered" message (D60).
+- **Rules shared with the admin form:** the email and password rules moved to `domain/credentials.ts`, so registration and admin user management can't drift. The admin tests still pass, including the changed email message.
+- **Tests:** happy path, where the session cookie works for `/api/me` and login works with different capitalisation; mismatch on `confirmPassword`; bad email and short password; duplicate with any capitalisation (existing row untouched, no cookie); extra fields (`name`, `id`) and a missing confirmation rejected; the password hash is never returned.
+- **Mutation checks: 7, all caught** (dev server stopped first, per the T14 lesson).
+  1. No confirm check.
+  2. Not strict.
+  3. No auto sign-in.
+  4. Duplicate → 500.
+  5. Full row returned.
+  6. Name = full email.
+  7. No email normalization.
+- **Live check in the pane:**
+  - Login → "Create one" → mismatch error under Confirm.
+  - `Alice@Example.com` → "already exists" under Email. Screenshot: `t17-register-duplicate-email.jpg`.
+  - A new demo address (`t17.demo@example.com`) → signed in as "t17.demo" on Services with the defaults. Screenshot: `t17-registered-signed-in.jpg`.
+  - `/register` while signed in redirects to Services.
+- **Code review (AI, medium): no important findings. 3 nits, logged:**
+  - Open registration with no verification or rate limit (fine with Ethereal; must come with real SMTP, D59).
+  - bcrypt truncates passwords over 72 bytes; applies to admin-set passwords too.
+  - Register ignores the "return to" page that Login honours.
+- **Tests:** 250/250; server and web typecheck clean.
+
 ## Manual testing round: admin UI fixes
 
 - **Trigger form alignment:** the Title, Details and Link labels sat inside `col-span-2` wrappers, so they stayed inline and their inputs sat lower than Category and Severity. Fixed by making each field label a flex column. Checked by screenshot in the pane.

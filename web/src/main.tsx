@@ -7,6 +7,7 @@ import AdminNotificationsPage from './admin/NotificationsPage';
 import UsersPage from './admin/UsersPage';
 import { AuthProvider, RequireUser } from './lib/auth';
 import Login from './pages/Login';
+import Register from './pages/Register';
 import AlertsPage from './user/AlertsPage';
 import ServicesPage from './user/ServicesPage';
 import UserLayout from './user/UserLayout';
@@ -33,6 +34,7 @@ createRoot(document.getElementById('root')!).render(
             <AuthProvider>
               <Routes>
                 <Route path="login" element={<Login />} />
+                <Route path="register" element={<Register />} />
                 <Route
                   element={
                     <RequireUser>
