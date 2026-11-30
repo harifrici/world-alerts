@@ -1,0 +1,155 @@
+# Tasks: World-event alert notifier
+
+Plan: [plan.md](plan.md)
+Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel with siblings.
+
+**Every task ends with:**
+- **Verify:** review the AI output, run the tests or manual checks, and add an entry to `process/validation-log.md` (what was checked, what was rejected or rewritten, and why).
+- **Decisions:** any new decision goes into `process/decisions.md`.
+
+**Every milestone ends with:**
+- Export the prompt history to `process/prompts/`
+- Add screenshots, if there's UI
+- Commit with a message that names the milestone
+
+## M0 – Process setup
+
+- [x] **T1 — Repo and process scaffolding** · S
+  - Touches: `.gitignore`, `process/*`, `plans/*`, `docs/task.md`
+  - Depends on: —
+  - Done when:
+    - [x] git is initialized and `original-plan.md`, `plan.md` and `tasks.md` are committed
+    - [x] `decisions.md` and `validation-log.md` are seeded with the planning-phase entries
+    - [x] The planning-session transcript is exported to `process/prompts/`
+
+## M1 – Walking skeleton
+
+- [ ] **T2 — Scaffold the workspaces** · S
+  - Touches: `package.json`, `server/`, `web/`
+  - Depends on: T1
+  - Done when:
+    - [ ] `npm run dev` starts Fastify and Vite, and the SPA calls `GET /api/health`
+    - [ ] Tailwind styles render
+    - [ ] `npm test` runs Vitest (one trivial test)
+
+- [ ] **T3 — DB schema, migrations and seed** · M
+  - Touches: `server/src/db/*`
+  - Depends on: T2
+  - Done when:
+    - [ ] Drizzle schema for the 5 tables, including the UNIQUE constraints
+    - [ ] Migrations apply to a fresh `data.db`
+    - [ ] The seed creates 2 demo users, each with channels and alerts
+
+- [ ] **T4 — Admin Basic auth and Users CRUD** · M · ∥ T5
+  - Touches: `server/src/routes/admin/*`, `web/src/admin/*`
+  - Depends on: T3
+  - Done when:
+    - [ ] `/admin` and `/api/admin/*` return 401 without credentials and work with admin/admin
+    - [ ] The admin can create, list, edit and delete users, including setting a password
+
+- [ ] **T5 — User login and session** · M · ∥ T4
+  - Touches: `server/src/routes/auth.ts`, `web/src/pages/Login.tsx`
+  - Depends on: T3
+  - Done when:
+    - [ ] A user can log in and out
+    - [ ] Protected user routes redirect to Login when there's no session
+    - [ ] Wrong credentials return 401
+    - [ ] Tests cover login
+
+## M2 – Email end to end
+
+- [ ] **T6 — Channel interface, registry and email adapter (Ethereal)** · M
+  - Touches: `server/src/services/channels/*`
+  - Depends on: T3
+  - Done when:
+    - [ ] The `Channel` interface and registry exist
+    - [ ] The email adapter sends through Ethereal and returns the preview URL
+    - [ ] Unit test with a mocked transport
+    - [ ] The config schema is validated
+
+- [ ] **T7 — User Services view** · M
+  - Touches: `server/src/routes/channels.ts`, `web/src/pages/Services.tsx`
+  - Depends on: T5, T6
+  - Done when:
+    - [ ] A user can enable or disable email and Slack and edit their settings
+    - [ ] Invalid config is rejected with a field error
+    - [ ] The form is driven by the channel registry, so a new channel needs no page rewrite
+
+- [ ] **T8 — User Alerts view** · S · ∥ T7
+  - Touches: `server/src/routes/alerts.ts`, `web/src/pages/Alerts.tsx`
+  - Depends on: T5
+  - Done when:
+    - [ ] Category toggles (News, Markets, Disasters) persist to `alerts`
+
+- [ ] **T9 — Source interface, manual source and synchronous pipeline** · M
+  - Touches: `server/src/services/sources/*`, `server/src/pipeline/*`
+  - Depends on: T6
+  - Done when:
+    - [ ] `ingest()` dedupes events, matches them by category, sends to every enabled channel and writes `notifications` rows (sent or failed, with the error)
+    - [ ] Re-ingesting the same event sends nothing
+    - [ ] Tests cover dedupe, matching and the failure path
+
+- [ ] **T10 — Admin Alerts and Notifications views, manual trigger** · M
+  - Touches: `server/src/routes/admin/*`, `web/src/admin/*`
+  - Depends on: T4, T9
+  - Done when:
+    - [ ] The admin sees every alert by user, and every notification with status, error and preview link
+    - [ ] The trigger form creates a manual event
+    - [ ] Demo: a subscribed demo user gets an Ethereal email; the screenshot is saved
+
+## M3 – Real sources
+
+- [ ] **T11 — Scheduler, backfill rule and USGS source** · M
+  - Touches: `server/src/services/sources/usgs/*`, `server/src/scheduler.ts`
+  - Depends on: T9
+  - Done when:
+    - [ ] A real USGS payload is saved to `process/scratch/` before the parser is written, and tests use it as a fixture
+    - [ ] Only events with M ≥ 5.0 (env-configurable) are ingested
+    - [ ] The first poll notifies nobody; later polls notify subscribers about new events only
+
+- [ ] **T12 — News RSS source** · S · ∥ T13
+  - Touches: `server/src/services/sources/rss/*`
+  - Depends on: T11
+  - Done when:
+    - [ ] The feed URL is configurable and defaults to BBC News top stories. Confirm the URL is live before relying on it.
+    - [ ] The parser is tested against a real saved fixture
+    - [ ] Items are deduped on guid or link
+
+## M4 – Slack
+
+- [ ] **T13 — Slack webhook adapter** · S · ∥ T12
+  - Touches: `server/src/services/channels/slack/*`
+  - Depends on: T6
+  - Done when:
+    - [ ] The config schema validates the webhook URL
+    - [ ] A message is formatted with Block Kit (title, link, source)
+    - [ ] A non-2xx response is recorded as failed
+    - [ ] Unit test with mocked fetch
+    - [ ] A real webhook message reaches Slack; the screenshot is saved
+
+## M5 – Extra sources (cut first if behind)
+
+- [ ] **T14 — GDACS source** · S · ∥ T15
+  - Touches: `server/src/services/sources/gdacs/*`
+  - Depends on: T11
+  - Done when:
+    - [ ] Only Orange and Red alerts are ingested
+    - [ ] Tests run against a real fixture
+
+- [ ] **T15 — CoinGecko source** · S · ∥ T14
+  - Touches: `server/src/services/sources/coingecko/*`
+  - Depends on: T11
+  - Done when:
+    - [ ] Fires for a top-10 coin with absolute 24h change ≥ 5%, at most once per coin per day
+    - [ ] A 429 response is handled without crashing
+    - [ ] Tests run against a real fixture
+
+## M6 – Wrap-up
+
+- [ ] **T16 — README, retrospective and final export** · M
+  - Touches: `README.md`, `process/*`
+  - Depends on: all of the above
+  - Done when:
+    - [ ] README covers setup, running, the architecture, the importance rules, trade-offs, known limitations and next steps
+    - [ ] Short retrospective: what the AI got wrong and how it was caught
+    - [ ] Final prompt export, and screenshots are complete
