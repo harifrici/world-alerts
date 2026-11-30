@@ -280,3 +280,37 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
   - **A mutation check exposed a weak test.** "aliases only match within the same source" passed even with the source condition removed: aliases are matched against stored `externalId`s, and the test's shared alias was never stored as one. Rewrote the test so gdacs's alias *is* usgs's stored id. Both alias mutants (check disabled; source ignored) are now caught. Tests 175/175.
 - **Startup shutdown race fixed:** a SIGTERM before `listen` resolved could start the scheduler on a closed app. A `shuttingDown` flag now prevents that. **Verified by reading the code only**; `index.ts` isn't unit-tested and the timing window is hard to hit by hand.
 - **Documented, not fixed:** after a long outage, the 24 h feed will alert on quakes up to a day old when the server restarts (no max-age rule).
+
+## T12: BBC News RSS source (2026-11-30)
+
+- **User changed the cap from my proposed 10 to 5** (`RSS_MAX_ITEMS`).
+- **The real feed checked the URL I'd recalled from memory and changed the design.** `curl` (user approved): HTTP 200, 24 KB, 30 items, the URL is valid. The real data showed:
+  - The `guid` is the article URL plus a `#1` suffix. The dedupe id is now the guid **without the fragment** (raw guid kept as an alias), so a `#1` → `#2` revision can't re-notify.
+  - Links carry `?at_medium=RSS&at_campaign=rss`; these are stripped from the displayed link only.
+  - Items are in editorial order, not by date, so "first 5" = BBC's top 5. A mutation sorting by date is caught.
+- **Probed `fast-xml-parser` 5 before writing the parser.** Three behaviours I'd otherwise have got wrong:
+  - `guid` with an attribute becomes an object (`{"#text": …}`).
+  - A single-item feed gives an object, not an array (fixed with the `isArray` jPath).
+  - Numeric references like `&#233;` are **not** decoded by default (fixed with `htmlEntities: true`).
+
+  Each has a test.
+- **Caught my own slip:** I added an `rss:check` npm script pointing to a file that was never planned. Removed it before writing code.
+- **Expected values were read with Python's ElementTree,** independently of the code under test: top-5 ids in order, item 2 field by field (accents, CDATA, cleaned link).
+- **Mutation checks: 6 run, all caught:**
+  1. Keeping the `#N` fragment.
+  2. Newest-by-date instead of feed order.
+  3. No cap.
+  4. No `isArray`.
+  5. No `htmlEntities`.
+  6. Rejecting undated items instead of using fetch time.
+
+  Tests 189/189.
+- **Live check (real BBC + real Ethereal):**
+  - First poll: `received 5, inserted 5, backfilled` (no notifications). USGS on the same run: `inserted 0` (no new quakes).
+  - Deleted the stored GCSE story. The next poll (15 s): `received 5, inserted 1, sent 1`, to Alice (News). The preview is correct. Screenshot: `t12-bbc-real-headline-email.jpg`.
+  - Clean SIGTERM, 0 error lines.
+- **Code review (AI, medium): no important bugs; 4 nits, logged and not fixed.** All need a misconfigured or untrusted `RSS_FEED_URL`:
+  - Possible DOCTYPE entity expansion (library limits not verified).
+  - `stripHtml` runs after entity decoding, so a literal `<…>` in a headline is cut.
+  - Changing `RSS_FEED_URL` reuses the 'bbc-news' history, so the new feed's top stories are sent at once.
+  - Unbounded response size (`res.text()`; same for USGS `res.json()`).

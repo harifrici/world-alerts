@@ -109,13 +109,13 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
     - [x] Only events with M ≥ 5.0 (env-configurable) are ingested
     - [x] The first poll notifies nobody; later polls notify subscribers about new events only
 
-- [ ] **T12 — News RSS source** · S · ∥ T13
+- [x] **T12 — News RSS source** · S · ∥ T13
   - Touches: `server/src/services/sources/rss/*`
   - Depends on: T11
   - Done when:
-    - [ ] The feed URL is configurable and defaults to BBC News top stories. Confirm the URL is live before relying on it.
-    - [ ] The parser is tested against a real saved fixture
-    - [ ] Items are deduped on guid or link
+    - [x] The feed URL is configurable and defaults to BBC News top stories. Confirm the URL is live before relying on it.
+    - [x] The parser is tested against a real saved fixture
+    - [x] Items are deduped on guid or link
 
 ## M4 – Slack
 

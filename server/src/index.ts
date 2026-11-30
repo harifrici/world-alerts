@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { openDb, runMigrations } from './db/client.js';
 import { startScheduler, type Scheduler } from './services/scheduler.js';
+import { BBC_NEWS_FEED_URL, createRssSource } from './services/sources/rss/index.js';
 import { createUsgsSource } from './services/sources/usgs/index.js';
 
 // API_PORT (not PORT): dev tooling often sets PORT for the web server, which would make both bind the same port.
@@ -67,6 +68,13 @@ app
         createUsgsSource({
           minMagnitude: envNumber('USGS_MIN_MAGNITUDE', 5.0),
           intervalMs: envNumber('USGS_POLL_MS', 5 * 60_000),
+          log,
+        }),
+        createRssSource({
+          name: 'bbc-news',
+          feedUrl: process.env.RSS_FEED_URL || BBC_NEWS_FEED_URL,
+          maxItems: envNumber('RSS_MAX_ITEMS', 5),
+          intervalMs: envNumber('RSS_POLL_MS', 10 * 60_000),
           log,
         }),
       ],
