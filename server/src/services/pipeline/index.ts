@@ -164,7 +164,7 @@ export function createPipeline(deps: { db: Db; channels: ChannelRegistry; log?: 
       };
 
       for (const t of targets) {
-        if (!channels.getChannel(t.channel)) continue; // e.g. an enabled 'slack' row before T13
+        if (!channels.getChannel(t.channel)) continue; // e.g. a stored row for a channel no longer in the registry
 
         let status: NotificationStatus;
         let error: string | null = null;

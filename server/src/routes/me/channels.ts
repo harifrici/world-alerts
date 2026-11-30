@@ -38,6 +38,17 @@ function parseConfig(channel: AnyChannel, raw: unknown) {
   throw new z.ZodError(result.error.issues.map((i) => ({ ...i, path: ['config', ...i.path] })));
 }
 
+/** True for a plain object whose values are all empty or whitespace-only strings (and at least one field). */
+const isBlankConfig = (raw: unknown): raw is Record<string, string> =>
+  typeof raw === 'object' &&
+  raw !== null &&
+  !Array.isArray(raw) &&
+  Object.keys(raw).length > 0 &&
+  Object.values(raw).every((v) => typeof v === 'string' && v.trim() === '');
+
+/** Every field of the channel, blank. Built from the registry, so unknown keys from the request are never stored. */
+const clearedConfig = (channel: AnyChannel) => Object.fromEntries(channel.configFields.map((f) => [f.name, '']));
+
 /** /api/me/channels — always scoped to req.user; no user id is ever taken from the request. */
 export const meChannelRoutes: FastifyPluginAsync<{ db: Db; channels: ChannelRegistry }> = async (app, { db, channels }) => {
   const requireChannel = (type: (typeof CHANNEL_TYPES)[number]) => {
@@ -63,7 +74,9 @@ export const meChannelRoutes: FastifyPluginAsync<{ db: Db; channels: ChannelRegi
     const { type } = typeParams.parse(req.params);
     const channel = requireChannel(type);
     const body = putBody.parse(req.body);
-    const config = parseConfig(channel, body.config);
+    // A disabled channel may be saved with every field blank, so a user can switch it off and clear a secret
+    // (the Slack webhook) without entering a valid value. Disabled rows are never sent to; enabling re-validates.
+    const config = !body.enabled && isBlankConfig(body.config) ? clearedConfig(channel) : parseConfig(channel, body.config);
     const row = db
       .insert(userChannels)
       .values({ userId: user.id, type, config, enabled: body.enabled })

@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { openDb, runMigrations, type Db } from '../../db/client.js';
 import { alerts, events, notifications, userChannels, users, type Category, type ChannelType } from '../../db/schema.js';
 import { createChannelRegistry } from '../channels/index.js';
+import { createSlackChannel } from '../channels/slack/index.js';
 import type { Channel, NotifiableEvent } from '../channels/types.js';
 import { buildManualEvent } from '../sources/manual.js';
 import type { NormalizedEvent } from '../sources/types.js';
@@ -134,13 +135,34 @@ describe('pipeline.ingest', () => {
     expect(failed.previewUrl).toBeNull();
   });
 
-  it('skips channel types that are not registered (e.g. slack before T13)', async () => {
+  it('skips channel types that are not registered (e.g. a channel removed from the registry)', async () => {
     addUser('alice@x', { categories: ['disasters'], channels: [['email', true], ['slack', true, 'hook']] });
     const p = pipelineWith(['email']);
     await warmUp(p);
     const res = await p.ingest('usgs', [ev('q1')]);
     expect(res).toMatchObject({ sent: 1, failed: 0 });
     expect(db.select().from(notifications).all().map((n) => n.channel)).toEqual(['email']);
+  });
+
+  it('real Slack channel: sends to an enabled webhook and records Slack errors as failures (T13)', async () => {
+    const hook = (id: string) => `https://hooks.slack.com/services/T0/B0/${id}`;
+    const fetch = vi.fn(async (url: string | URL | Request) =>
+      String(url).endsWith('/revoked') ? new Response('invalid_token', { status: 403 }) : new Response('ok'),
+    );
+    const p = createPipeline({ db, channels: createChannelRegistry([createSlackChannel({ fetch })]) });
+    for (const [email, id] of [['alice@x', 'good'], ['bob@x', 'revoked']] as const) {
+      const u = db.insert(users).values({ email, name: email, passwordHash: 'x' }).returning().get();
+      db.insert(alerts).values({ userId: u.id, category: 'disasters', enabled: true }).run();
+      db.insert(userChannels).values({ userId: u.id, type: 'slack', enabled: true, config: { webhookUrl: hook(id) } }).run();
+    }
+    await warmUp(p);
+    expect(await p.ingest('usgs', [ev('q1')])).toMatchObject({ sent: 1, failed: 1 });
+    expect(fetch.mock.calls.map(([url]) => String(url)).sort()).toEqual([hook('good'), hook('revoked')]);
+    const rows = db.select().from(notifications).all();
+    expect(rows.map((r) => [r.channel, r.status, r.error]).sort()).toEqual([
+      ['slack', 'failed', 'Slack webhook returned HTTP 403: invalid_token'],
+      ['slack', 'sent', null],
+    ]);
   });
 
   it('records invalid stored channel config as a failure (validated before sending)', async () => {

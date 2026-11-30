@@ -1,5 +1,6 @@
 import type { ChannelType } from '../../db/schema.js';
 import { emailChannel } from './email/index.js';
+import { slackChannel } from './slack/index.js';
 import type { Channel, NotifiableEvent, SendResult } from './types.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- heterogeneous registry; config is validated in sendVia
@@ -30,6 +31,6 @@ export function createChannelRegistry(channels: AnyChannel[]): ChannelRegistry {
   };
 }
 
-/** The real registry. Slack joins in T13; until then the DB allows 'slack' but nothing can send it. */
-export const defaultChannels = createChannelRegistry([emailChannel]);
+/** The real registry. A new channel = implement `Channel` + add it here; the Services UI picks it up (D35). */
+export const defaultChannels = createChannelRegistry([emailChannel, slackChannel]);
 export const { getChannel, listChannels, sendVia } = defaultChannels;

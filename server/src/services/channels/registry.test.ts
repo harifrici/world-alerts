@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CHANNEL_TYPES } from '../../db/schema.js';
-import { getChannel, listChannels, sendVia } from './index.js';
+import { createChannelRegistry, getChannel, listChannels, sendVia } from './index.js';
 
 const event = { source: 'manual', category: 'news' as const, title: 't', occurredAt: new Date() };
 
@@ -13,13 +13,13 @@ describe('channel registry', () => {
     }
   });
 
-  it('email is registered; slack is not yet (T13)', () => {
-    expect(getChannel('email')?.label).toBe('Email');
-    expect(getChannel('slack')).toBeUndefined();
+  it('email and slack are registered', () => {
+    expect(listChannels().map((c) => c.type)).toEqual(['email', 'slack']);
   });
 
   it('sendVia rejects unknown channels and invalid config before sending', async () => {
-    await expect(sendVia('slack', {}, event)).rejects.toThrow(/not available/);
+    await expect(createChannelRegistry([]).sendVia('slack', {}, event)).rejects.toThrow(/not available/);
     await expect(sendVia('email', { to: 'not-an-email' }, event)).rejects.toThrow();
+    await expect(sendVia('slack', { webhookUrl: 'https://evil.example/hook' }, event)).rejects.toThrow(/webhook URL/);
   });
 });

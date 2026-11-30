@@ -119,15 +119,15 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
 
 ## M4 – Slack
 
-- [ ] **T13 — Slack webhook adapter** · S · ∥ T12
+- [x] **T13 — Slack webhook adapter** · S · ∥ T12
   - Touches: `server/src/services/channels/slack/*`
   - Depends on: T6
   - Done when:
-    - [ ] The config schema validates the webhook URL
-    - [ ] A message is formatted with Block Kit (title, link, source)
-    - [ ] A non-2xx response is recorded as failed
-    - [ ] Unit test with mocked fetch
-    - [ ] A real webhook message reaches Slack; the screenshot is saved
+    - [x] The config schema validates the webhook URL
+    - [x] A message is formatted with Block Kit (title, link, source)
+    - [x] A non-2xx response is recorded as failed
+    - [x] Unit test with mocked fetch
+    - [x] A real webhook message reaches Slack; the screenshot is saved
 
 ## M5 – Extra sources (cut first if behind)
 

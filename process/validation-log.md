@@ -315,6 +315,34 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
   - Changing `RSS_FEED_URL` reuses the 'bbc-news' history, so the new feed's top stories are sent at once.
   - Unbounded response size (`res.text()`; same for USGS `res.json()`).
 
+## T13: Slack webhook channel (2026-11-30)
+
+- **Plan approved by the user before coding**, including the host restriction (D53: `hooks.slack.com/services/…` only).
+- **Design:**
+  - Block Kit: header (plain text), body and meta (mrkdwn, escaped), "Open link" button for http(s) links only.
+  - Clipped to Block Kit limits without cutting an entity in half.
+  - 10 s timeout and `redirect: 'error'`.
+  - Errors carry Slack's reply code (`invalid_token`) but never the URL; a raw fetch error can include it.
+- **Caught my own test mistake:** the escaping test scanned the whole message, including the plain-text header, which Slack renders literally and so is intentionally unescaped. Narrowed the test to the mrkdwn parts; the code was right.
+- **Mutation checks, Slack channel: 6 run, all caught.**
+  1. Escaping only `&`.
+  2. Any host accepted.
+  3. Re-throwing the raw fetch error.
+  4. Ignoring non-2xx.
+  5. No half-entity trim.
+  6. Following redirects.
+- **Pipeline test with the real Slack channel and a mocked fetch:** one user's send goes out, a revoked webhook is recorded as `failed: Slack webhook returned HTTP 403: invalid_token`, and other sends continue.
+- **Live check:**
+  - The user created a real webhook and pasted it into the Services page themselves; it never appeared in chat.
+  - "Send test" arrived in Slack; the user confirmed it with a screenshot.
+  - An admin-triggered Disasters event went to Alice by email and Slack, both `sent`. Screenshot: `t13-admin-notifications-email-and-slack.jpg`, with the dev user's real email redacted in the page before capture.
+  - The server logs don't contain `hooks.slack.com`.
+- **Code review (AI, medium):**
+  - **Important, fixed:** a disabled channel couldn't be saved with an empty URL, so a user couldn't clear their webhook. PUT now accepts blank fields when disabled (stored as the registry's field names, blank) and still validates non-blank values and enabling. Mutation checks: 3 run, all caught. Not tried live, because clearing would wipe the user's real webhook.
+  - **Nits fixed:** D53 recorded; the success response body is now released.
+  - **Nit accepted (known gap):** the Services page shows the saved webhook URL in full to its owner. Masking it is a next step.
+- **Tests:** 212/212; typecheck clean.
+
 ## Manual testing round: admin UI fixes
 
 - **Trigger form alignment:** the Title, Details and Link labels sat inside `col-span-2` wrappers, so they stayed inline and their inputs sat lower than Category and Severity. Fixed by making each field label a flex column. Checked by screenshot in the pane.

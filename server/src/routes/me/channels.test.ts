@@ -51,7 +51,7 @@ describe('GET /api/me/channels', () => {
     ]);
   });
 
-  it('does not list channel types that are in the DB but not registered (slack before T13)', async () => {
+  it('does not list channel types that are in the DB but not registered (e.g. a removed channel)', async () => {
     db.insert(userChannels).values({ userId: alice.user.id, type: 'slack', config: { webhookUrl: '' } }).run();
     const types = (await req(alice, 'GET', '/api/me/channels')).json().map((c: { type: string }) => c.type);
     expect(types).toEqual(['email']);
@@ -94,6 +94,21 @@ describe('PUT /api/me/channels/:type', () => {
     expect(res.statusCode).toBe(400);
     expect(res.json().issues).toEqual([{ path: 'config.to', message: 'Enter a valid email address' }]);
     expect(db.select().from(userChannels).all()).toHaveLength(0);
+  });
+
+  it('a disabled channel can be saved with blank fields (switch off and clear a secret); enabling re-validates', async () => {
+    const put = (enabled: boolean, config: unknown) => req(alice, 'PUT', '/api/me/channels/email', { enabled, config });
+    expect((await put(true, { to: 'a@b.co' })).statusCode).toBe(200);
+
+    const cleared = await put(false, { to: '  ', evil: '' });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json()).toMatchObject({ enabled: false, config: { to: '' } });
+    const row = db.select().from(userChannels).where(eq(userChannels.userId, alice.user.id)).get();
+    expect(row).toMatchObject({ enabled: false, config: { to: '' } }); // unknown keys never stored
+
+    expect((await put(true, { to: '' })).json().issues).toEqual([{ path: 'config.to', message: 'Enter a valid email address' }]);
+    expect((await put(false, { to: 'nope' })).statusCode).toBe(400); // non-blank values are still validated
+    expect((await put(false, {})).statusCode).toBe(400); // an empty object is not "blank fields"
   });
 
   it('400 for a malformed body', async () => {

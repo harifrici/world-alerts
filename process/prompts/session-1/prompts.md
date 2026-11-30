@@ -2733,3 +2733,1041 @@ The T9 demo notification is listed (1 sent). First a bad submission (blank title
 Running the T10 review:
 
 > 🔧 `ReportFindings`
+
+> 🔧 `mcp__ccd_session_mgmt__export_transcript`
+
+> 🔧 `Bash` — Render M2 prompt history with redaction; scan for email and secrets
+
+## 🤖 Assistant
+
+The export is clean: your email and its local part are gone everywhere, there's no token or webhook pattern, and the Ethereal password never appears (it was never printed). Committing M2:
+
+> 🔧 `Bash` — Log review + export checks; make the M2 commit
+
+## 🤖 Assistant
+
+M2 is complete and committed as `2b5017b`: email works end to end. An admin triggers an event, it's stored and answered with a 202, sent in the background, recorded as `sent`, and lands in Alice's Ethereal inbox. I checked all of that in the browser.
+
+**What T10 added:**
+- **The trigger no longer waits for sends.** The pipeline now stores the event, responds immediately and sends in the background. Shutting the server down waits for any sends still running before closing the database.
+- **Admin Alerts view:** read-only, showing each user's three categories, with a category filter.
+- **Admin Notifications view:** a trigger form with field errors, totals, a status filter, error details, preview links, Refresh and Load more.
+- **Tests:** 154 pass, and the 6 mutation checks all fail as they should.
+
+**Three things you should know:**
+- **The real sign-in dialog wasn't tested this time.** The embedded browser can't show the native admin login prompt, so I tested the admin UI with a small script in the page that adds the dev admin credentials to its requests.
+- **Your real email is in the dev database.** The user you created during manual testing is listed in the admin views. I kept it out of the committed screenshots by using a filter, and removed it from the prompt export along with its local part.
+- **Three minor review findings, logged and not fixed:** a stale-rows race when changing the filter during Load more, "sending" shown even with zero recipients, and an admin alerts list with no paging.
+
+Next is M3, the first real source: T11, the scheduler plus USGS earthquakes. The plan says to fetch a real USGS response first and test the parser against it, rather than relying on field names from memory. Should I propose the T11 design?
+
+## 🧑 User
+
+go ahead
+
+## 🤖 Assistant
+
+**Proposed T11 design: scheduler, first-poll rule in production, USGS source**
+
+**One thing first needs your explicit OK: fetching a real payload.** As the plan says, I want to write the parser against real data, not field names from memory. That means one `curl` of the public USGS feed `https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson`: about 20–60 KB of GeoJSON, no API key, nothing of yours sent. The raw copy goes in `process/scratch/usgs-4.5_day.geojson`, and a test fixture is cut from it.
+
+**USGS source**, `server/src/services/sources/usgs/`:
+- **Feed:** `4.5_day`, covering earthquakes of magnitude 4.5 and above in the last 24 hours, polled every 5 min (`USGS_POLL_MS`). Overlapping polls return the same quakes again, and removing duplicates by USGS event ID handles that.
+- **What counts as important (D14):** `mag ≥ USGS_MIN_MAGNITUDE`, default 5.0, and `type === 'earthquake'`.
+- **How each quake maps to an event:**
+  - USGS event ID becomes our `externalId`
+  - `properties.title` becomes the title
+  - place, depth and tsunami flag go into the body
+  - `properties.url` becomes the link
+  - the severity reads like `M5.4`
+  - `properties.time` (epoch ms) becomes the occurrence time
+
+  I'll confirm every one of these field names against the real payload before writing code.
+- **Parsing:** a pure function, `parseUsgsFeed(json, minMag)`, checked with Zod one feature at a time and lenient about extra fields. A malformed feature is skipped, not fatal; the T9 lesson applies here too.
+- **Fetching:** the global `fetch` with a 10 s timeout. A non-2xx response throws, and the scheduler logs it.
+- **Revised magnitudes:** USGS often revises them later. A quake first reported as M4.9 and later revised to M5.1 will be notified when it crosses the threshold, because the earlier version was never stored. One revised the other way, from 5.1 down to 4.9, has already been sent; that's accepted.
+
+**Scheduler**, `server/src/services/scheduler.ts`:
+- `startScheduler({ sources, pipeline, log })` polls each source **once right away**, then every `intervalMs`.
+- **No overlapping polls:** if a source's previous poll is still running, that tick is skipped.
+- **Errors are contained:** they're logged and later ticks continue.
+- `stop()` clears the timers.
+- Started in `index.ts`, **not** in `buildApp`, so tests never start timers. The app's `onClose` stops it before draining.
+- `POLLING=off` disables it, for example while working on the UI.
+- **First poll in production:** the first poll after startup stores today's quakes without notifying anyone (D11). From then on only new quakes are sent.
+
+**Tests:**
+- The parser against the real fixture, checked against values I read from the file by hand, not values I assume.
+- The threshold.
+- Non-earthquake types are skipped.
+- A malformed feature is skipped.
+- HTTP error and timeout behaviour, with a stubbed `fetch`.
+- The scheduler with fake timers: runs immediately, then on the interval; skips while busy; keeps going after an error; `stop()` stops it.
+- Mutation checks, then a review before committing.
+
+**Live check:**
+1. Start the server: its first poll stores the real quakes silently.
+2. Check the `events` table.
+3. To show a real notification without waiting for a new M5+ quake, delete one stored USGS event from the dev database and let the next poll treat it as new. Alice (Disasters) should get a real email for a real earthquake.
+
+Should I go ahead with this design and the one-off `curl` of the USGS feed?
+
+## 🧑 User
+
+start it
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Fetch the real USGS 4.5_day feed and inspect its structure
+
+> 🔧 `Bash` — Read exact expected values from the real feed for tests
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write USGS parser/source and the scheduler; copy real fixture
+
+> 🔧 `Bash` — Make scheduler.stop() await polls; wire scheduler + USGS into startup
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write USGS and scheduler tests; run suite
+
+> 🔧 `Bash` — Release the second gated poll in the overlap test; rerun
+
+> 🔧 `Bash` — Run six mutation checks on USGS source and scheduler
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Start server with real USGS polling; check first-poll backfill
+
+> 🔧 `Bash` — Delete one stored quake; wait for next poll; inspect notification
+
+## 🤖 Assistant
+
+Exactly as predicted: the next poll received 16, inserted 1 (the deleted quake), and sent 1, to Alice. Opening the real-earthquake email:
+
+> 🔧 `mcp__Claude_Browser__navigate`
+
+> 🔧 `mcp__Claude_Browser__computer`
+
+> 🔧 `Bash` — Send SIGTERM; verify graceful shutdown; save screenshot
+
+## 🤖 Assistant
+
+Clean exit with no errors in the log. Logging, then the review:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Log T11, add decisions, tick T11
+
+> 🔧 `Bash` — Check real feed for events with multiple USGS ids
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+The review found **one important issue**, and the real data shows it can happen:
+- **The same earthquake can be sent twice** (`usgs/index.ts:58`). We remove duplicates using the `id` USGS reports as preferred, but USGS lists all network IDs for a quake in `properties.ids`, and the preferred one can change between updates. In the real feed, **21 of 31** quakes have several IDs. The M6.8 Mexico quake is `pt26334002` (the tsunami center's ID), `us6000uei4` and `attpbhs0`. If USGS switches the preferred ID, Alice gets a second M6.8 alert.
+  - **Fix:** sources pass the alias IDs along with each event, and the pipeline treats an event as a duplicate if *any* alias is already stored for that source. No schema change, plus regression tests.
+
+Two minor findings:
+- **A shutdown during startup can start polling after the database is closed.** I'd fix it now: it's a 3-line flag.
+- **After a long outage, quakes up to 24 hours old get sent once the server restarts.** I'd document this rather than add a maximum-age rule now.
+
+Should I fix the duplicate-ID issue and the startup race now, and document the outage behaviour?
+
+## 🧑 User
+
+yes
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Add alias ids to sources and alias-aware dedupe in the pipeline
+
+## 🤖 Assistant
+
+Now the startup race:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Add shuttingDown guard so polling never starts after shutdown began
+
+## 🤖 Assistant
+
+Now the regression tests: the real M6.8's aliases from the fixture, and pipeline duplicate removal under an alias ID (across polls and within one batch):
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Add alias regression tests; run; mutation-check the alias dedupe
+
+> 🔧 `Bash` — Single check-then-insert loop; fix weak test; re-run mutations
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Log fixes and commit T11
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+T11 is fixed and committed as `bef23c7`.
+
+**The duplicate fix:**
+- Sources now pass every ID USGS has for a quake. The pipeline skips an event if *any* of those IDs is already stored for that source, so a change in USGS's preferred ID can't send the same quake twice.
+- **The tests caught a wrong claim in my own code comment.** I had written that the check "sees events inserted earlier in this batch", but the code filtered the whole batch before inserting anything, so two duplicates in one batch both got through. The in-batch test failed and I rewrote it as one check-then-insert loop.
+- **A mutation check exposed a weak test.** The "only within the same source" test passed even with the source check removed. I rewrote it, and both alias mutations are caught now.
+- All 175 tests pass.
+
+**Startup race:** polling can no longer start if the server receives a stop signal while it's still starting. I've only checked this by reading the code; the timing window is too narrow to hit by hand.
+
+**Documented, not fixed:** after a long outage, the server alerts on quakes up to 24 hours old.
+
+**Live run:**
+- The first real poll stored 16 quakes without notifying anyone.
+- I deleted one stored quake to force it to look new: the next poll sent exactly one real M6.8 alert to Alice.
+- The server shut down cleanly with no errors.
+
+**Time check:** we're about 6 hours into the ~1-day budget, with M0–M2 and half of M3 done. Left in the plan: T12 BBC RSS, T13 Slack, T14 GDACS, T15 CoinGecko (the last two are the first to cut, D16), and T16 README and wrap-up.
+
+Next is T12, BBC News RSS. Like USGS, it starts with one `curl` of the real feed, `https://feeds.bbci.co.uk/news/rss.xml` (public, about 10–30 KB). Its first job is to confirm the URL I recalled from memory still works. Should I propose the T12 design?
+
+## 🧑 User
+
+go ahead
+
+## 🤖 Assistant
+
+**Proposed T12 design: BBC News RSS source**
+
+**This needs your OK for two things:**
+1. **One `curl`** of `https://feeds.bbci.co.uk/news/rss.xml` (public, roughly 10–30 KB) into `process/scratch/`. It confirms the URL I recalled from memory still works and gives the parser a real fixture, the same approach as USGS.
+2. **A new dependency, `fast-xml-parser`** (pure JS, no native binaries, widely used). The alternative, regex "parsing" of XML, I'd reject: CDATA, entities and attributes break it. After adding it I'll regenerate the lockfile from scratch (D34).
+
+**The source**, `server/src/services/sources/rss/`:
+- `createRssSource({ name: 'bbc-news', feedUrl, maxItems })`, using the category `news` (D18). The URL comes from `RSS_FEED_URL` and defaults to BBC.
+- **Mapping:** `<item>` title becomes the title, description the body (any HTML stripped), link the URL. The ID used to remove duplicates is the `guid`, or the link if there's no guid; I'll verify BBC's guid format against the real feed. `pubDate` becomes the occurrence time.
+- **Missing or unparseable `pubDate`:** use the fetch time and log it, rather than reject the item. For news, "now" is an acceptable stand-in, unlike for quakes.
+- **Volume cap** (needs your call): BBC top stories has about 30–50 items that change all day, so with no cap every new story emails every News subscriber. I'd propose `RSS_MAX_ITEMS=10`: only the first 10 items in the feed (BBC's own ordering) count as "important". That tightens the weak D14 rule.
+- Polled every 10 min (`RSS_POLL_MS`), with a 10 s fetch timeout. A non-2xx response throws, and malformed items are skipped one at a time.
+- **Tracking query parameters** like `?at_medium=RSS…`, if BBC uses them: I'd strip them from the link but **not** from the ID used to remove duplicates. I'll decide after seeing the real feed.
+
+**Tests:**
+- The parser against the real fixture, checked against values read by hand.
+- CDATA and entities, and HTML stripping.
+- A missing `pubDate` or guid.
+- The `maxItems` cap.
+- HTTP error and timeout.
+- Mutation checks, then a review before committing.
+
+**Live check**, like USGS:
+1. The first poll stores up to 10 stories silently.
+2. Delete one stored story; the next poll sends exactly one real BBC headline to Alice (News).
+3. Clean SIGTERM.
+
+Should I go ahead with the `curl`, `fast-xml-parser`, and a cap of 10 items?
+
+## 🧑 User
+
+try cap of 5, but go ahead with the rest
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Fetch the real BBC News RSS feed and inspect its items
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Add fast-xml-parser, regenerate lockfile, check binaries and types
+
+> 🔧 `Bash` — Remove stray script; probe fast-xml-parser on the real feed
+
+> 🔧 `Bash` — Probe htmlEntities and isArray options
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write RSS parser/source; wire BBC feed into scheduler; env docs
+
+## 🤖 Assistant
+
+Typecheck is clean. For test expectations, I'm reading the top 5 items with Python's own XML parser, independently of the code under test:
+
+> 🔧 `Bash` — Read top BBC items independently for test expectations
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Write RSS tests against the real fixture; run suite
+
+> 🔧 `Bash` — Run six RSS mutation checks
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash` — Start server with live RSS polling; check first-poll backfill
+
+> 🔧 `Bash` — Delete one stored story; wait for re-poll; inspect; SIGTERM
+
+> 🔧 `mcp__Claude_Browser__navigate`
+
+> 🔧 `mcp__Claude_Browser__computer`
+
+## 🤖 Assistant
+
+The real BBC headline reached Alice's inbox, correctly formatted. The run was clean: received 5, inserted 1, sent 1, then a clean SIGTERM exit with no errors. Logging, then the review:
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+No important findings; 4 nits, all of which only matter if `RSS_FEED_URL` is pointed at an untrusted or misconfigured feed. Following the review-then-commit rule, I'm logging them and committing T12:
+
+> 🔧 `Bash` — Log T12, add decisions, tick T12, commit
+
+## 🤖 Assistant
+
+T12 is reviewed and committed as `a53845d`, which **completes M3: two real sources are live**.
+
+**What the real data changed in T12:**
+- **The URL I'd recalled from memory works.**
+- **BBC guids end in a `#N` revision suffix,** so the dedupe ID drops it. Otherwise an edited story would be sent again.
+- **Links carry tracking parameters,** stripped from the displayed link only.
+- **The feed is in BBC's editorial order,** so your cap of 5 means BBC's top 5, not the 5 newest.
+
+**`fast-xml-parser` surprises,** found by probing it first, each now with a test:
+- `guid` becomes an object when it has an attribute.
+- A single-item feed comes back as an object, not an array.
+- Numeric entities like `&#233;` aren't decoded by default.
+
+**Verified:**
+- **Tests:** 189 pass, and the six mutation checks all fail as they should.
+- **Live run:** the first poll stored 5 real stories silently. I deleted one stored story, and the next poll sent exactly one real BBC headline to Alice. The server then shut down cleanly.
+
+**Four minor review findings, logged and not fixed.** All need `RSS_FEED_URL` pointed at an untrusted or misconfigured feed: possible DOCTYPE entity expansion, unbounded response size, angle-bracket text cut from headlines, and reused source history after changing the URL.
+
+**Next is M4: T13, Slack.** One thing only you can provide: a **Slack Incoming Webhook URL** for a test channel in a workspace you control. I can't create Slack apps or accounts for you. The URL is a secret, so it goes only into the dev database through the Services page, never into the repo or logs.
+
+Should I propose the T13 design now, so the code and offline tests are ready when you have the webhook?
+
+## 🧑 User
+
+hold off slack for a bit
+
+show me thebtask list
+
+> 🔧 `Bash` — List milestones and task checkboxes
+
+## 🤖 Assistant
+
+Slack is on hold. Here's where the task list stands ([plans/task-notifier/tasks.md](plans/task-notifier/tasks.md)):
+
+| Milestone | Task | Size | Status |
+|---|---|---|---|
+| **M0** Process setup | T1 Repo and process scaffolding | S | ✅ |
+| **M1** Walking skeleton | T2 Scaffold the workspaces | S | ✅ |
+| | T3 DB schema, migrations and seed | M | ✅ |
+| | T4 Admin Basic auth and Users CRUD | M | ✅ |
+| | T5 User login and session | M | ✅ |
+| **M2** Email end to end | T6 Channel interface and Ethereal email | M | ✅ |
+| | T7 User Services page | M | ✅ |
+| | T8 User Alerts page | S | ✅ |
+| | T9 Sources, manual source, pipeline | M | ✅ |
+| | T10 Admin Alerts and Notifications, manual trigger | M | ✅ |
+| **M3** Real sources | T11 Scheduler and USGS | M | ✅ |
+| | T12 BBC News RSS | S | ✅ |
+| **M4** Slack | T13 Slack webhook channel | S | ⏸ on hold (needs your webhook URL) |
+| **M5** Extra sources (first to cut) | T14 GDACS disasters | S | ⬜ |
+| | T15 CoinGecko markets | S | ⬜ |
+| **M6** Wrap-up | T16 README, retrospective, final export | M | ⬜ |
+
+That's 12 of 16 done, about 6.5 hours into the ~1-day budget.
+
+**Two things worth knowing about what's left:**
+- **Markets has no source until T15.** Users can subscribe to it today and will receive nothing. If T15 is cut, the category description needs changing (logged in the T8 review).
+- **T16 is the deliverable reviewers read first:** README, design notes, known gaps and the retrospective. The validation and decision logs already hold most of the raw material.
+
+Which should come next: T15 CoinGecko, so Markets has a source; T14 GDACS; or straight to T16?
+
+## 🧑 User
+
+let's do a quick manual testing round, start the server
+
+## 🧑 User
+
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+
+Summary:
+1. **Primary Request and Intent:**
+   - The user is doing a take-home interview assignment ("Feature Design & Build from a Vague Brief") with me.
+   - **Workflow they set:**
+     - Plan with their `project-planning` skill from their own high-level plan.
+     - Save their original plan verbatim as a separate file.
+     - Validate the plan against the task doc.
+     - Then execute task by task.
+   - **The task doc evaluates PROCESS.** It requires:
+     - a GitHub repo with milestone commits
+     - the full prompt history
+     - plans, decision logs, validation evidence and screenshots
+     - deliverables defined by our own plan
+   - **The product brief:** users set up alerts for important world events (news, markets, disasters), delivered by email and Slack, extensible to more channels, plus an admin view.
+   - **The user's plan, refined:**
+     - local MVP; TypeScript, React, Node (Fastify), SQLite (Drizzle), Tailwind
+     - admin at `/admin` with Basic auth (admin/admin from env)
+     - users created by the admin
+     - `services/<channel>` and `services/sources`
+     - category-only alerts
+     - per-source importance thresholds
+     - synchronous pipeline
+     - first poll stores without notifying
+     - Ethereal-only email; real Slack webhooks
+     - budget about 1 day
+   - **Most recent explicit requests:** "hold off slack for a bit" and "show me thebtask list".
+
+2. **Key Technical Concepts:**
+   - **Toolchain:**
+     - npm workspaces (`server/`, `web/`)
+     - Node 24 via nvm: commands need `export PATH=$HOME/.nvm/versions/node/v24.9.0/bin:$PATH` (the default node is v14)
+     - TypeScript ~5.9.3
+   - **Server stack:**
+     - Fastify 5: encapsulated route scopes for auth (never match auth on URL strings, after the T4 `%61dmin` bypass)
+     - `@fastify/basic-auth`, `@fastify/cookie` (signed cookie `sid=<userId>.<issuedAt>`, 7-day TTL, httpOnly, SameSite=Lax), `@fastify/static` with SPA fallback
+     - Zod 4 validation, with one error handler: ZodError → 400 `{error, issues[{path,message}]}`; HttpError keeps any status; other errors → 500 generic
+     - Drizzle ORM + better-sqlite3: WAL, foreign keys, generated SQL migrations applied on start; CHECK only on `notifications.status`
+     - bcryptjs; `normalizeEmail` plus a unique `lower(email)` index
+     - Nodemailer 10 with Ethereal: credentials cached in `server/data/ethereal.json` (0600, gitignored); SMTP timeouts 10/10/15 s
+     - fast-xml-parser 5 with `htmlEntities` and an `isArray` jPath
+   - **Web stack:** Vite 8, React 19, React Router 8, Tailwind 4.
+   - **Channel registry:** `createChannelRegistry([...])`, injectable into `buildApp`. Test apps default to an empty registry.
+   - **Pipeline:**
+     - Zod per-event validation (`rejected` count)
+     - first-ingest backfill per source
+     - dedupe via `onConflictDoNothing` plus alias check in one check-then-insert loop
+     - sequential sends; every attempt recorded
+     - `store`, `notify`, `ingest`, `notifyInBackground`, `drain`
+   - **Scheduler:**
+     - immediate poll, then every `intervalMs`; no self-overlap
+     - `stop()` waits for in-flight polls
+     - started only in `index.ts`; `POLLING=off` disables it
+     - shutdown order: scheduler → drain → DB close; a `shuttingDown` flag stops polling from starting after shutdown begins
+   - **Testing:** Vitest with `app.inject`. A mutation-checking routine follows every task: break the code, confirm the tests fail, restore.
+   - **Process artifacts:** `process/decisions.md` (D1–D51), `process/validation-log.md`, `process/prompts/session-1/` (rendered `prompts.md` plus the raw transcript, email redacted), `process/screenshots/`, `process/scratch/` (real feed snapshots).
+   - **npm optional-dependency bug:** after any dependency change, run `rm -rf node_modules server/node_modules web/node_modules package-lock.json && npm i` (D34).
+
+3. **Files and Code Sections** (key; all under `/Users/frici/sonrisa-task-notifier`):
+
+   **Plans and docs**
+   - `plans/task-notifier/original-plan.md`: the user's plan verbatim. Don't edit.
+   - `plans/task-notifier/plan.md` and `tasks.md`: T1–T12 ticked; T13–T16 open.
+   - `docs/task.md`: the assignment text.
+
+   **Process**
+   - `process/decisions.md`: D1–D51.
+   - `process/validation-log.md`: entries for every task, review and mutation check.
+   - `process/prompts/README.md` and `process/prompts/session-1/`: re-rendered at each milestone with `node scripts/render-transcript.mjs <export>/transcript.jsonl process/prompts/session-1 --redact [redacted] --redact [redacted]`. Subagent transcripts use `--user-label '🤖➡️ Orchestrator (main Claude session) → review agent'`.
+   - `scripts/render-transcript.mjs`: renders a session export; supports `--redact` and `--user-label`; labels skill injections separately.
+
+   **Server entry points and helpers**
+   - `server/src/index.ts`:
+     - reads env: `API_PORT`, `ADMIN_USER`/`ADMIN_PASS`, `SESSION_SECRET` (`||` with the dev default; at least 32 characters or exit), `envNumber`
+     - starts the scheduler with the USGS source and `createRssSource({name:'bbc-news', feedUrl: process.env.RSS_FEED_URL || BBC_NEWS_FEED_URL, maxItems: envNumber('RSS_MAX_ITEMS',5), intervalMs: envNumber('RSS_POLL_MS',600000)})`
+     - signals: `shuttingDown = true; await scheduler?.stop(); await app.close(); exit`
+   - `server/src/app.ts`:
+     - `buildApp({db, admin, sessionSecret, channels?, serveWeb?})`
+     - `app.decorate('pipeline', createPipeline(...))`
+     - onClose drains, then closes the DB
+     - the `/api/auth`, `/api/me` (`requireUser`; `/channels`, `/alerts`) and `/api/admin` (Basic hook; `/session`, `/users`, plus overview routes) scopes
+   - `server/src/test/helpers.ts`: `makeTestApp({serveWeb?, channels?})` with an in-memory DB, empty registry by default, and `ADMIN` credentials; `signIn(app, db, email)` returns `{user, cookies:{sid}}`.
+
+   **Pipeline**
+   - `server/src/services/pipeline/index.ts`:
+     - `IngestResult {received, rejected, inserted, sent, failed, backfilled}`
+     - `eventSchema` with an `aliases` array
+     - `store` is synchronous: validate, first-ingest check, transaction loop (alias check per source, then insert `onConflictDoNothing().returning()`), returns `{counts, toNotify}`
+     - `notify` joins enabled alerts with enabled `user_channels`, skips unregistered channels, `sendVia`, records a sent/failed row (error truncated to 500)
+     - `notifyInBackground` tracks the job in the `inFlight` set; `drain` waits for it
+   - `server/src/services/pipeline/demo.ts` (`npm run pipeline:demo -w server`).
+
+   **Sources and scheduler**
+   - `server/src/services/sources/types.ts`: `NormalizedEvent {externalId, category, title, body?, url?, severity?, occurredAt, aliases?}`; `Source {name, category, intervalMs, fetch()}`.
+   - `server/src/services/sources/manual.ts`: `manualEventInput` (http(s)-only URL), `buildManualEvent`, `MANUAL_SOURCE`.
+   - `server/src/services/sources/usgs/index.ts` (fixture `fixtures/4.5_day.geojson`):
+     - `parseUsgsFeed(json, minMag)`: per-feature Zod parsing; `type === 'earthquake'` and `mag >= min`
+     - body: place, depth, PAGER level, plus the careful oceanic/tsunami.gov note
+     - `aliases` from `properties.ids`
+     - `createUsgsSource`: 10 s timeout, 5 min interval
+   - `server/src/services/sources/rss/index.ts` (fixture `fixtures/bbc-news.xml`):
+     - `parseRssFeed(xml, {maxItems, now?})`: first N items in feed order; `canonicalId` strips the `#fragment`; aliases are canonical plus raw guid; `cleanLink` strips `at_`/`utm_` params; `stripHtml`; an undated item uses the fetch time
+     - `createRssSource({name, feedUrl, maxItems=5, intervalMs=10min})`
+   - `server/src/services/scheduler.ts`: `startScheduler({sources, pipeline, log})` returns `{stop(): Promise<void>, pollNow(name)}`.
+
+   **Channels**
+   - `server/src/services/channels/types.ts`: `Channel {type, label, configSchema, configFields, defaultConfig, send}`, `NotifiableEvent`, `ConfigField`.
+   - `server/src/services/channels/index.ts`: `createChannelRegistry`, `defaultChannels` (email only; Slack would be added in T13), `AnyChannel`, `ChannelRegistry`.
+   - `server/src/services/channels/email/`:
+     - `index.ts`: `createEmailChannel`, `SMTP_TIMEOUTS`, `smtpTransportOptions`
+     - `format.ts`: escape HTML, http(s)-only links, one-line subject, "time unknown" fallback; `CATEGORY_INFO` labels
+     - `ethereal.ts`: memoized; retries after failure; chmod 0600
+     - `send-sample.ts`
+
+   **Routes and domain**
+   - `server/src/routes/me/channels.ts`: GET, PUT `/:type`, POST `/:type/test` (502 on delivery failure).
+   - `server/src/routes/me/alerts.ts`: GET, PUT `/:category` (upsert `enabled`).
+   - `server/src/routes/admin/overview.ts`: `/alerts`, `/notifications` (status, `before`, `limit` ≤ 200, totals, `nextBefore`), POST `/events/manual` (202).
+   - `server/src/domain/categories.ts`: `CATEGORY_INFO` and `CATEGORY_LIST`, with descriptions stating the D14 thresholds.
+   - `server/.env.example`: documents all env vars (the demo users' test passwords are recorded there).
+
+   **Web**
+   - `web/src/lib/api.ts`: `api()`, `ApiError`, `issueFor`; session-expired signal for 401s on `/api/me…`, with an auth generation (`getAuthGeneration`, `bumpAuthGeneration`, `onSessionExpired`).
+   - `web/src/lib/auth.tsx`: `AuthProvider`, `RequireUser`.
+   - Pages: `pages/Login.tsx`, `user/{UserLayout,ServicesPage,AlertsPage}.tsx`, `admin/{AdminLayout,UsersPage,AlertsPage (exports AdminError),NotificationsPage}.tsx`.
+   - `main.tsx`: admin routes with a `*` catch-all to `/admin/users`; user routes under `AuthProvider`.
+
+   **Local-only files**
+   - `.claude/launch.json`, gitignored: the "dev" config runs `/bin/zsh -c "export PATH=...v24.9.0/bin:$PATH && npm run dev"` on port 5173.
+
+4. **Errors and fixes:**
+   - **Node 14 / npm 6** couldn't run workspaces, Vite 8 or Vitest 5: switched to Node 24 via nvm (D19).
+   - **npm optional-dependency bug (four times):** missing rolldown/esbuild binaries and a corrupt lockfile. Fix: regenerate the lockfile from scratch after any dependency change (D34).
+   - **PORT clash with the dev tooling:** switched to `API_PORT` (D21).
+   - **T3 test bugs:** a LIKE escape inside a template literal; Drizzle wrapping errors in `.cause`; the `$client` type.
+   - **T3 review:** CHECK constraints on growable enums would cascade-delete data in a table rebuild (removed, D25 revised); case-sensitive emails (D27).
+   - **T4:** a percent-encoded path bypassed admin auth. The user said "Fix the bypass only"; fixed with an encapsulated scope (D31).
+   - **T4:** the embedded browser can't show the native Basic-auth prompt. Added `/api/admin/session`. In T10 I used a fetch shim for testing.
+   - **T5:** a garbled `setSession` line in my draft; `app.signCookie` used before `ready()`; a weak malformed-cookie test strengthened (`${id}.${now}.junk`).
+   - **T6 review:** SMTP timeouts, invalid date, chmod fixed. Stale credentials, the unverified `to` address and `DATA_DIR` left documented.
+   - **T7:** the error handler swallowed a 502 (D38); a weak cross-user isolation test (unscoped GET survived mutation), now fixed. The user asked for the session-expiry redirect.
+   - **T9 review:** one Invalid Date aborted the whole batch. Fixed with per-event Zod validation.
+   - **T9:** an unexplained test hang that the user interrupted ("start again"). Not reproduced; logged as unexplained.
+   - **T10:** typecheck caught `{error && <X/>}` on `unknown`; fixed with `error != null &&`.
+   - **T11:**
+     - a scheduler test hook timeout (my test left a gated poll hanging)
+     - review: USGS preferred-ID switch → aliases (D48)
+     - the tests caught my wrong claim that filter-then-map sees in-batch inserts; rewritten as one loop
+     - a weak cross-source alias test, fixed
+     - startup SIGTERM race → `shuttingDown` flag
+   - **T12:**
+     - a stray `rss:check` script, removed
+     - fast-xml-parser quirks (guid as object, single item, numeric entities) handled
+   - **The user's feedback that changed how I work:**
+     - "don't ask, always review before comitting" (saved to memory)
+     - "try cap of 5" (instead of my proposed 10)
+     - "Fix the bypass only"
+
+5. **Problem Solving:**
+   - **All milestones M0–M3 are done and verified live:**
+     - an admin-triggered event reached Alice's real Ethereal inbox
+     - a real USGS M6.8 alert went out after a forced re-poll
+     - a real BBC headline went out after a forced re-poll
+     - shutdowns were clean
+   - **Tests:** 189 pass.
+   - **Known, documented gaps:**
+     - logout CSRF via a text/plain form
+     - raw transport errors shown on test send; test sends not throttled; the email `to` address isn't verified
+     - stale Ethereal credentials aren't recovered automatically
+     - `DATA_DIR` doesn't follow `DATABASE_PATH`
+     - the race when toggling Alerts quickly; the Load more race; "sending" shown with zero recipients; the admin alerts list isn't paged
+     - USGS: alerts for old quakes after an outage
+     - RSS: DOCTYPE entity expansion, unbounded response size, `stripHtml` after decoding, `RSS_FEED_URL` reusing the 'bbc-news' history
+     - the web app has no test runner
+     - the Basic-auth prompt was untestable in the pane
+     - the test email's footer wording
+   - **Privacy:** the dev DB contains a user "frc" with the user's real email. Keep it out of screenshots and exports.
+
+6. **All user messages:**
+   - "I'm doing a take home interview assignment, let's tackle it together 1. I'm gonna create a high level plan and we'll work from that with my planner skill 2. I'm gonna need you to save my original plan as a separate file 3. after the first phase of planning is done I'm gonna share the task doc with you and we'll validate if the plan handles everything"
+   - The overview message: the brief quote plus their full plan (MVP; back end; services/email and services/slack; data model; admin; front end; stack: usual with SQLite and Tailwind).
+   - Planning answers via AskUserQuestion:
+     - "email via nodemailer is ok, and let's do real slack webhooks. I meant no external services as not setting up a separate service for sending e-mail"
+     - "real free sources, but we need a manual one for demos as well"
+     - "let's do ethereal only first, and I'll look into expanding it later"
+     - all 4 sources
+     - "Category only"
+     - data model "Yes"
+     - "Add 'Alerts' user view"
+     - "at first all, keep per-alert as option for later"
+     - "let's do synchronous first, and we'll upgrade once everything else works"
+     - "Store, don't notify"
+     - "Separate admin auth"
+     - "Fastify instead of Express"
+     - "you'll see soon from the doc I'll upload, but everything really, full prompt history and all"
+     - "~1 day"
+   - `@"/Users/frici/Downloads/task-04-feature-design-and-build.docx"`
+   - Answers: "Per-source thresholds"; "Yes, as proposed" (process layout)
+   - "Edit plan first"
+   - "BBC news is fine for the rss feed"
+   - "I don't think we'll that table, let's do the first version without"
+   - "Go ahead with T1"
+   - "Start T2"
+   - "Yes, go ahead"
+   - "let's commit what we have and the proceed with T3"
+   - "Yes, implement T3"
+   - "Review first"
+   - Apply-finding requests (T3 CHECK constraints; T3 email case)
+   - "Commit and start T4"
+   - "Yes, go ahead"
+   - "Review first"
+   - "Fix the bypass only"
+   - "Yes, commit T4"
+   - "Start T5"
+   - "Yes, go ahead"
+   - "start it for me for manual testing"
+   - "ok, now let's do a walktrhough of the codebase, let's start with the back-end"
+   - "skip the front-end for now, it should be trivial"
+   - "start the review with an agent"
+   - "stop the dev server"
+   - "Yes, fix those"
+   - "Start T6"
+   - "Yes, incl. live run"
+   - "Review first"
+   - "Yes, fix those"
+   - "yes, and move to T7 after"
+   - "Yes, go ahead"
+   - "Review first"
+   - "Add the redirect"
+   - "go ahead"
+   - "yup"
+   - "don't ask, always review before comitting"
+   - "yes"
+   - "yes"
+   - "sounds good"
+   - "[Request interrupted by user] start again"
+   - "go ahead"
+   - "yes"
+   - "go ahead"
+   - "start it"
+   - "yes"
+   - "go ahead"
+   - "try cap of 5, but go ahead with the rest"
+   - "hold off slack for a bit"
+   - "show me thebtask list"
+
+   **Constraints to keep, from the global CLAUDE.md, memory and session rules:**
+   - Ask clarifying questions when requirements are ambiguous.
+   - For changes touching more than ~2 files, propose a short plan and wait for OK.
+   - Prefer asking over assuming for libraries, APIs and designs.
+   - Keep explanations brief.
+   - Always review before committing, without asking (memory `always-review-before-commit.md`).
+   - Redact the user's email (`[redacted]` and the local part `[redacted]`) in exports; never send it externally.
+   - The Slack webhook URL is a secret: dev DB via the UI only, never in the repo or logs.
+   - Keep the real-email dev user "frc" out of screenshots and committed artifacts.
+   - Never print the Ethereal password.
+
+7. **Pending Tasks:**
+   - **T13 Slack webhook adapter:** ON HOLD per the user ("hold off slack for a bit"). It needs a webhook URL that only the user can provide.
+   - **T14 GDACS source** and **T15 CoinGecko source** (M5, the first to cut per D16). If cut, revisit the category descriptions in `domain/categories.ts`.
+   - **T16:** README (setup, architecture, importance rules, trade-offs, known gaps, next steps), retrospective, final prompt export, screenshots.
+   - **The final milestone commit** includes the prompt export, with the email redacted and scanned.
+
+8. **Current Work:**
+   - The user said "hold off slack for a bit / show me thebtask list".
+   - I ran `grep -nE '^## |^- \[.\] \*\*T' plans/task-notifier/tasks.md`. Output:
+     - M0: T1 [x]
+     - M1: T2–T5 [x]
+     - M2: T6–T10 [x]
+     - M3: T11 [x], T12 [x]
+     - M4: T13 Slack [ ]
+     - M5: T14 GDACS [ ], T15 CoinGecko [ ]
+     - M6: T16 README, retrospective and final export [ ]
+   - The latest commit is `a53845d` (T12, M3 complete). The working tree is clean.
+   - About 6.5 h of the ~1-day budget have been used.
+
+9. **Optional Next Step:**
+   - Present the task list to the user (T1–T12 done; T13 Slack on hold; T14 GDACS, T15 CoinGecko, T16 README/wrap-up remaining). Ask which to do next instead of Slack.
+   - Don't start T13 (the user said "hold off slack for a bit").
+   - Don't start other work without the user's choice, since their last request was only "show me thebtask list".
+
+If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /Users/frici/.claude/projects/-Users-frici-sonrisa-task-notifier/58f7d0c4-3de3-4634-b182-318e37d7f49e.jsonl
+Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+
+The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+> 🔧 `mcp__Claude_Browser__preview_start`
+
+> 🔧 `mcp__Claude_Browser__preview_logs`
+
+## 🤖 Assistant
+
+I've started the dev server. It's running at http://localhost:5173 (the API is on :3000) and is open in the browser pane.
+
+- **Pollers are live:** USGS found no new quakes. BBC found one new headline and sent one email, to whoever has the News alert enabled.
+- **Login:** the pane's last `/api/me` calls returned 401, so you'll probably land on the login page. Sign in as one of the demo users (passwords are in `server/.env.example`). The admin is at `/admin` with admin/admin.
+
+Tell me when you want it stopped.
+
+## 🧑 User
+
+in the admin view the, trigger event title input is misaligned, let's fix that
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__computer`
+
+## 🤖 Assistant
+
+The cause: when a label is wrapped in a `col-span-2` div it stays an inline element, so its input lands on a different baseline. I'm making every field label a block element.
+
+> 🔧 `Edit` — /Users/frici/sonrisa-task-notifier/web/src/admin/NotificationsPage.tsx
+
+> 🔧 `mcp__Claude_Browser__computer`
+
+## 🤖 Assistant
+
+HMR may not have applied yet; reloading to check.
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+The trigger form's Title input now lines up with Category and Severity. I reloaded the page and checked it in the pane.
+
+**Cause:** the Title, Details and Link fields sit inside an extra wrapper so they can span two columns. That made their labels inline, so those inputs sat lower than the others.
+
+**Fix:** a one-line change in [NotificationsPage.tsx:161](web/src/admin/NotificationsPage.tsx:161). Each field label is now a block (label above input with a small gap), which also gives every field the same spacing.
+
+I haven't committed it; it can go in with the next commit.
+
+## 🧑 User
+
+let's add a logout button for the admin page, make it clear that it's the admin logout, like "log out as admin"
+
+> 🔧 `Bash`
+
+## 🤖 Assistant (question)
+
+**Admin uses HTTP Basic auth, and browsers cache those credentials with no real logout API. How should 'Log out as admin' work?**
+
+- *Basic-auth overwrite trick (Recommended)*: Button sends a request with bogus Basic credentials so the browser replaces its cached ones, then goes to /. Works in Chrome/Firefox; Safari unreliable (documented). ~2 files, no auth redesign.
+- *Replace Basic with cookie session*: Admin login form + signed admin cookie, real server-side logout. Clean and reliable, but reworks D-decision on admin auth, T4 tests, ~5 files.
+
+## 🧑 User (answer to question)
+
+Your questions have been answered: "Admin uses HTTP Basic auth, and browsers cache those credentials with no real logout API. How should 'Log out as admin' work?"="Basic-auth overwrite trick (Recommended)". You can now continue with these answers in mind.
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+I left a stray `cat` reading stdin, which is why the command hung. Stopping it and re-running.
+
+> 🔧 `ToolSearch`
+
+> 🔧 `TaskStop`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Typecheck passes. Now checking it in the pane: I'll sign in through a credentialed request, log out, and confirm the credentials no longer work.
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__javascript_tool`
+
+## 🤖 Assistant
+
+The credentials are cached now; a plain fetch gets 200. Clicking the button next:
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+I added a "Log out as admin" button to the admin header, top right ([AdminLayout.tsx](web/src/admin/AdminLayout.tsx)). It works in the pane, which runs Chromium.
+
+**How it works:** the button sends one request with fake admin credentials, so the browser replaces the admin/admin it had saved. It then goes to `/`. The server rejecting that request is expected.
+
+**Checked in the pane:**
+- After signing in as admin, the admin API returned 200.
+- After clicking the button, it returned 401, and the page went to the user area (`/services`, since a user session was active).
+- Typecheck passes.
+
+**Known limit:** this should work the same way in Firefox; I only tested Chromium. Safari may keep the admin login until the browser quits. A guaranteed logout would mean replacing Basic auth with a login form and cookie, which you chose not to do. I recorded the choice as D52 in `process/decisions.md`.
+
+Nothing is committed yet. This change and the trigger-form alignment fix are both waiting; I'll run the code review before committing them.
+
+## 🧑 User
+
+ok, stop the server and commit those
+
+> 🔧 `mcp__Claude_Browser__preview_stop`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+I deleted the stray `tsbuildinfo` that my typecheck created, then reviewed the diff.
+
+> 🔧 `Bash`
+
+> 🔧 `ReportFindings`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+I stopped the server and committed both admin fixes as `772f84d`; typecheck passes.
+
+The pre-commit review found one small issue, which I fixed. Field error messages in the trigger form had picked up extra space above them after the alignment fix.
+
+Besides the two fixes, the commit adds:
+- decision D52 for the logout approach
+- a validation-log entry for this testing round, which notes the earlier hung command.
+
+The commit also has my cleanup: I deleted a build-info file my typecheck had generated.
+
+T13 Slack is still on hold. T14 GDACS, T15 CoinGecko and T16 README/wrap-up remain.
+
+## 🧑 User
+
+let's proceed with T13, what do you need from me?
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+**What I need from you:**
+
+1. **A Slack incoming webhook URL.** Create it at api.slack.com/apps:
+   1. Create New App → From scratch → pick a workspace (a personal test workspace is ideal).
+   2. Open Incoming Webhooks and turn it on.
+   3. Click Add New Webhook to Workspace and pick a channel.
+   4. Copy the URL, which looks like `https://hooks.slack.com/services/T…/B…/…`.
+2. **Paste the URL into the app's Services page yourself, not into chat.** It's a secret, so it should only live in the local dev DB. I'll start the server when we get to the live test.
+3. **A screenshot of the message in Slack.** The pane can't see your Slack.
+
+**Proposed plan (T13):**
+1. **New Slack channel, in a new folder `server/src/services/channels/slack/`:**
+   - **Config:** the webhook URL, accepted only if it's `https://hooks.slack.com/services/…`.
+   - **Message (Block Kit):** the title as a header; the details and severity; a footer line with source, category and time; and an "Open link" button for http(s) links. Special characters are escaped so feed text can't inject formatting.
+   - **Send:** a POST with a 10 s timeout, like the email channel. Any non-2xx reply fails the send, and the error records Slack's reply (for example `invalid_token` or `no_service`) but never the URL itself.
+2. **Register the channel** in `channels/index.ts`. The Services form is built from the channel list, so the page needs no changes.
+3. **Tests with a mocked network call:** the URL check, the message format and escaping, a non-2xx reply, a timeout, and the URL never showing up in errors. Plus one pipeline test where a user with Slack enabled actually gets a send.
+4. **Live check:**
+   - You paste the URL, then click "Send test" on the Services page.
+   - Then an admin-triggered event goes to both email and Slack.
+   - I screenshot the admin Notifications view; you send me the Slack screenshot.
+5. **Review, logs and commit**, which completes M4.
+
+One choice I'm making unless you object: only `hooks.slack.com` webhook URLs are accepted. That blocks typos and stops the server being pointed at arbitrary hosts. Government Slack hosts are left out.
+
+OK to go ahead?
+
+## 🧑 User
+
+Yes, go ahead
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Write` — /Users/frici/sonrisa-task-notifier/server/src/services/channels/slack/format.ts
+
+> 🔧 `Bash`
+
+> 🔧 `Write` — /Users/frici/sonrisa-task-notifier/server/src/services/channels/slack/index.ts
+
+## 🤖 Assistant
+
+The Slack channel and its message formatter are written. Now I'm registering the channel and updating the tests that assumed Slack wasn't available yet.
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Write` — /Users/frici/sonrisa-task-notifier/server/src/services/channels/slack/slack.test.ts
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+> 🔧 `Edit` — /Users/frici/sonrisa-task-notifier/server/src/services/channels/slack/slack.test.ts
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+All 210 tests pass. Now the mutation checks: break each safeguard and confirm a test fails.
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+All 6 mutations were caught and the files are restored. Next, the pipeline test that uses the real Slack channel:
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+I'm also checking whether any admin endpoint returns stored channel config, since the webhook URL is a secret.
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+No admin endpoint exposes channel configs. Starting the server for the live test.
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `mcp__Claude_Browser__preview_start`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+T13 is built and the tests pass. It needs your webhook URL to finish the live test; the server is running.
+
+**Done so far:**
+- The Slack channel is in `server/src/services/channels/slack/` and registered in `channels/index.ts`.
+- It sends Block Kit messages and only accepts `hooks.slack.com/services/…` URLs. Errors never include the URL, and a send times out after 10 s.
+- 211 tests pass, including 22 new ones. All 6 mutation checks were caught.
+- No admin endpoint exposes stored channel config, so the webhook URL stays private.
+
+**Your turn:** the browser pane is on the Services page, signed in as Alice (demo user), and the Slack card is already there.
+1. Paste your webhook URL into **Incoming webhook URL**, tick **Enabled**, and click **Save**.
+2. Click **Send test**. A "Test notification from World Alerts" message should appear in your Slack channel.
+
+Once you tell me the test arrived, I'll trigger a Disasters event from the admin so it goes to both email and Slack, screenshot the Notifications view, then review and commit M4. Please send me a screenshot of the Slack messages too.
+
+Has the test message reached Slack?
+
+## 🧑 User
+
+Yes, it arrived
+
+> 🔧 `mcp__Claude_Browser__javascript_tool`
+
+## 🤖 Assistant
+
+Thanks, the Slack test message rendered correctly. Next I'm triggering a Disasters event from the admin form.
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+> 🔧 `mcp__Claude_Browser__read_page`
+
+> 🔧 `mcp__Claude_Browser__browser_batch`
+
+## 🤖 Assistant
+
+Both channels sent for Alice. The list also shows the dev user with your real email, so I'm redacting that text in the page before taking the screenshot.
+
+> 🔧 `mcp__Claude_Browser__javascript_tool`
+
+> 🔧 `mcp__Claude_Browser__computer`
+
+## 🤖 Assistant
+
+The pane is too narrow for the table. I'm widening it, then scrolling to the rows.
+
+> 🔧 `mcp__Claude_Browser__resize_window`
+
+> 🔧 `mcp__Claude_Browser__javascript_tool`
+
+> 🔧 `mcp__Claude_Browser__computer`
+
+## 🤖 Assistant
+
+The screenshot is clean, with no real email visible. Saving it:
+
+> 🔧 `Bash`
+
+> 🔧 `mcp__Claude_Browser__resize_window`
+
+## 🤖 Assistant
+
+Checking the server logs to confirm the webhook URL never appears:
+
+> 🔧 `mcp__Claude_Browser__preview_logs`
+
+## 🤖 Assistant
+
+Now the code review, per the always-review-before-commit rule.
+
+> 🔧 `mcp__ccd_turn__update_plan`
+
+> 🔧 `Bash`
+
+> 🔧 `ReportFindings`
+
+## 🤖 Assistant
+
+Fixing the two trivial ones now: recording D53 and closing the response body.
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+T13 Slack works end to end. Your test message arrived, and a Disasters event triggered from the admin reached Alice by both email and Slack (both recorded as sent). I haven't committed yet: one review finding needs your call first.
+
+**Checked:**
+- **Tests:** 211 pass, 22 of them new for Slack. All 6 mutation checks failed the tests as they should: escaping removed, any host allowed, the raw network error re-thrown, non-2xx replies ignored, the half-entity trim removed, redirects followed.
+- **No leaks:** the webhook URL doesn't appear in the server logs, and no admin endpoint returns channel settings.
+- **Screenshot:** saved the admin Notifications view to `process/screenshots/t13-admin-notifications-email-and-slack.jpg`. Your dev user's real email was redacted in the page before capture.
+
+**Review:**
+- **Fixed:** recorded the webhook-URL rule as D53, and the server now releases the connection after a successful send.
+- **Accepted for now:** the Services page shows the saved webhook URL in full to its owner. I'll list masking it as a known gap.
+- **Needs your call:** a user can't turn Slack off with an empty URL field, or delete a saved webhook URL. Saving always checks the URL, even when the channel is disabled, so it fails with "Enter a Slack incoming webhook URL". The fix is small: in `routes/me/channels.ts`, accept an empty config when `enabled` is false, since disabled channels are never sent to. It needs one test.
+
+**One thing I need from you:** I can't save images from chat. Please save your Slack screenshot as `process/screenshots/t13-slack-message.png` so it goes into the M4 commit.
+
+Should I fix the empty-URL save before committing M4?
+
+## 🧑 User
+
+Yes, fix it
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+The new test passes; 212 in total. Mutation checks next:
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+All 3 mutations were caught. I won't try the clear in the browser, since that would wipe your real webhook from Alice. Checking whether your Slack screenshot is saved:
+
+> 🔧 `Bash`
+
+> 🔧 `ReportFindings`
+
+> 🔧 `Bash`
+
+> 🔧 `Bash`
+
+## 🤖 Assistant
+
+Next, the milestone prompt export:
+
+> 🔧 `ToolSearch`
