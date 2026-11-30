@@ -24,13 +24,13 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
 
 ## M1 – Walking skeleton
 
-- [ ] **T2 — Scaffold the workspaces** · S
+- [x] **T2 — Scaffold the workspaces** · S
   - Touches: `package.json`, `server/`, `web/`
   - Depends on: T1
   - Done when:
-    - [ ] `npm run dev` starts Fastify and Vite, and the SPA calls `GET /api/health`
-    - [ ] Tailwind styles render
-    - [ ] `npm test` runs Vitest (one trivial test)
+    - [x] `npm run dev` starts Fastify and Vite, and the SPA calls `GET /api/health`
+    - [x] Tailwind styles render
+    - [x] `npm test` runs Vitest (one trivial test)
 
 - [ ] **T3 — DB schema, migrations and seed** · M
   - Touches: `server/src/db/*`
