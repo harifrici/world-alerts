@@ -56,3 +56,32 @@ What the AI produced, how it was checked, what was rejected or rewritten, and wh
   - The DB file and its WAL file are gitignored
 - **Code review (AI, medium effort) reversed one of the AI's own design choices (D25).** The CHECK constraints on category and channel type, which I had proposed and the user approved, would make "add more channels later" destructive. SQLite can't alter a CHECK, so drizzle-kit rebuilds the table, and Drizzle's migrator runs in a transaction where `PRAGMA foreign_keys=OFF` is ignored. Dropping the old `alerts` table would then cascade-delete all notifications, on server start. **Fix:** removed those CHECKs; kept the one on `notifications.status` (a leaf table, so a rebuild cascades nothing). The migration was regenerated as a fresh `0000`, since it had never been committed, and the local dev DB was deleted and re-seeded. The CHECK test now targets `notifications_status_ck`. Tests 12/12, typecheck clean. The other 6 review findings are still open.
 - **Code review fix: case-insensitive emails.** `users.email` was unique case-sensitively, so `Alice@…` and `alice@…` could both exist and login could miss. Fixed in two layers: a `normalizeEmail()` helper (trim and lower-case) for every write and lookup (used by the seed now; T4 admin CRUD and T5 login must use it), plus a DB unique index on `lower(email)` as a backstop for any path that skips the helper. The migration was regenerated as a fresh `0000` (still uncommitted) and the local DB re-seeded. New tests cover the case-variant rejection and the helper. Tests 14/14, typecheck clean, seed idempotent.
+
+## T4: admin Basic auth and Users CRUD (2026-11-30)
+
+- **Checked the react-router v8 API instead of assuming it.** v8 is newer than what the AI reliably knows. Imported the installed package and confirmed `BrowserRouter`, `Routes`, `Route`, `NavLink`, `Outlet` and `Navigate` all exist before writing the router.
+- **Read `@fastify/basic-auth`'s source and types for the failure path.** Confirmed it sets `WWW-Authenticate` on the reply before passing a 401 error to the error handler, so our custom error handler keeps the header. A test asserts the header.
+- **npm optional-dependency bug, third time.** Adding two pure-JS packages removed the esbuild binary ("removed 1 package"). Clean reinstall again. Rule: after any dependency change, do a clean install. Also avoided adding `fastify-plugin` as a direct dependency (it would have meant another install) by registering auth directly on the root instance.
+- **Tests passed 39/39 on the first run, so they were mutation-checked before being trusted:**
+  - Making `validate` accept any credentials made the 2 wrong-credential tests fail.
+  - Adding `passwordHash` to the returned columns made the "never returns the hash" test fail.
+  - Both restored afterwards; 40/40 with the session endpoint test.
+- **The browser check found a UX gap the tests couldn't catch.** In dev, a background `fetch` that gets a 401 doesn't show the browser's Basic-auth prompt. The page showed the raw plugin message "Missing or bad formatted authorization header", with no way to sign in. Added `GET /api/admin/session`, which sits behind Basic auth and redirects to `/admin/users`: a top-level navigation does trigger the prompt. The UI now shows "Admin sign-in required. Sign in" on any 401.
+- **Browser checks, done by clicking through the dev UI** (the pane rejected `user:pass@` URLs, and auth then succeeded on the session navigation):
+  - Short password: field error "Password must be at least 8 characters".
+  - `ALICE@example.com`: 409 "A user with this email already exists".
+  - Create Carol: OK.
+  - Edit Carol's email to Bob's: 409.
+  - Edit to `Carol.D@Example.com`: saved as `carol.d@example.com`.
+  - Delete: the confirm text warns about the cascade, and the row is removed.
+  - Screenshot: `process/screenshots/t4-admin-users.jpg`.
+- **Production check with curl:**
+  - `/admin`, `/admin/users`, `/api/admin/*`: 401 without credentials and with a wrong password, 200 with credentials. `/api/admin/session` returns 302 once authenticated.
+  - Static assets, `/` and `/api/health` stay public.
+  - The default admin/admin warning is logged at startup.
+- **Code review finding fixed in passing:** the DB handle is now passed into `buildApp`, closed in `onClose`, and the server shuts down cleanly on SIGINT/SIGTERM.
+- **Code review (AI, medium) found an admin auth bypass that 40 tests, the browser walkthrough and the curl checks all missed.** The guard matched the raw `req.url`, but Fastify's router decodes percent-escapes, so `GET /api/%61dmin/users` returned 200 with no credentials. Confirmed with `inject` before fixing. Every admin endpoint was exposed, including DELETE. All my earlier checks used the canonical spelling only.
+  - **Fix:** API routes no longer use URL matching. All `/api/admin/*` routes live in one encapsulated Fastify scope with the Basic-auth `onRequest` hook, so the hook applies to whatever route the router matched, however it was spelled. The production page guard (`/admin` SPA pages) now matches the decoded path.
+  - **Regression tests:** 7 encoded API paths (GET/POST/PATCH/DELETE, encoding in different segments), each asserting 401 and that the DB is unchanged; a table for `isAdminPage`, including double-encoded and malformed escapes; and a production-mode page test that runs when `web/dist` exists.
+  - **Mutation check:** putting the old raw-URL guard back fails 6 of the 7 bypass tests. The 7th (`/api/admin/%75sers`) is also caught by the old prefix check, as expected. Tests 51/51.
+  - **Not fixed, by user decision:** two minor findings from the same review: the stale edit draft in UsersPage, and CSRF hardening for the admin API.

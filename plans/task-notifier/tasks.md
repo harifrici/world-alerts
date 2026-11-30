@@ -40,13 +40,13 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
     - [x] Migrations apply to a fresh `data.db`
     - [x] The seed creates 2 demo users, each with channels and alerts
 
-- [ ] **T4 — Admin Basic auth and Users CRUD** · M · ∥ T5
+- [x] **T4 — Admin Basic auth and Users CRUD** · M · ∥ T5
   - Touches: `server/src/routes/admin/*`, `web/src/admin/*`
   - Depends on: T3
   - Done when:
-    - [ ] `/admin` and `/api/admin/*` return 401 without credentials and work with admin/admin
-    - [ ] The admin can create, list, edit and delete users, including setting a password
-    - [ ] Emails go through `normalizeEmail()` on create and update (D27)
+    - [x] `/admin` and `/api/admin/*` return 401 without credentials and work with admin/admin
+    - [x] The admin can create, list, edit and delete users, including setting a password
+    - [x] Emails go through `normalizeEmail()` on create and update (D27)
 
 - [ ] **T5 — User login and session** · M · ∥ T4
   - Touches: `server/src/routes/auth.ts`, `web/src/pages/Login.tsx`
