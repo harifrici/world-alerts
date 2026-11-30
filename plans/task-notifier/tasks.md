@@ -32,13 +32,13 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
     - [x] Tailwind styles render
     - [x] `npm test` runs Vitest (one trivial test)
 
-- [ ] **T3 — DB schema, migrations and seed** · M
+- [x] **T3 — DB schema, migrations and seed** · M
   - Touches: `server/src/db/*`
   - Depends on: T2
   - Done when:
-    - [ ] Drizzle schema for the 5 tables, including the UNIQUE constraints
-    - [ ] Migrations apply to a fresh `data.db`
-    - [ ] The seed creates 2 demo users, each with channels and alerts
+    - [x] Drizzle schema for the 5 tables, including the UNIQUE constraints
+    - [x] Migrations apply to a fresh `data.db`
+    - [x] The seed creates 2 demo users, each with channels and alerts
 
 - [ ] **T4 — Admin Basic auth and Users CRUD** · M · ∥ T5
   - Touches: `server/src/routes/admin/*`, `web/src/admin/*`
@@ -46,6 +46,7 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
   - Done when:
     - [ ] `/admin` and `/api/admin/*` return 401 without credentials and work with admin/admin
     - [ ] The admin can create, list, edit and delete users, including setting a password
+    - [ ] Emails go through `normalizeEmail()` on create and update (D27)
 
 - [ ] **T5 — User login and session** · M · ∥ T4
   - Touches: `server/src/routes/auth.ts`, `web/src/pages/Login.tsx`
@@ -54,6 +55,7 @@ Legend: size S (<2h) · M (half day) · L (~1 day). ∥ = can run in parallel wi
     - [ ] A user can log in and out
     - [ ] Protected user routes redirect to Login when there's no session
     - [ ] Wrong credentials return 401
+    - [ ] Login looks up `normalizeEmail(input)`, so capitalisation doesn't matter (D27)
     - [ ] Tests cover login
 
 ## M2 – Email end to end
